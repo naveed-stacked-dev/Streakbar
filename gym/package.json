@@ -1,0 +1,36 @@
+{
+  "name": "streakbar-gym",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack -p 3001",
+    "build": "next build --webpack",
+    "start": "node ../scripts/standalone.cjs start",
+    "lint": "eslint app",
+    "typecheck": "tsc --noEmit",
+    "predev": "node ../scripts/prepare-web.cjs",
+    "prebuild": "node ../scripts/prepare-web.cjs",
+    "prelint": "node ../scripts/prepare-web.cjs",
+    "pretypecheck": "node ../scripts/prepare-web.cjs",
+    "postbuild": "node ../scripts/standalone.cjs"
+  },
+  "dependencies": {
+    "next": "16.2.6",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "lucide-react": "^0.468.0",
+    "qrcode": "^1.5.4",
+    "jsqr": "^1.4.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "tailwindcss": "^4",
+    "typescript": "^5",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/qrcode": "^1.5.5",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.6"
+  }
+}

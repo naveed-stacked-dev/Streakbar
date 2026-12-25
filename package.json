@@ -1,0 +1,10 @@
+{
+  "name": "streakbar",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/platform.cjs dev",
+    "build": "node scripts/platform.cjs build",
+    "install:apps": "node scripts/platform.cjs ci",
+    "test:api": "npm --prefix backend test"
+  }
+}

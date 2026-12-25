@@ -1,0 +1,218 @@
+const router = require("express").Router();
+const crypto = require("node:crypto");
+const {
+  User,
+  Gym,
+  Visit,
+  Note,
+  Week,
+  Day,
+  Diet,
+  Location,
+} = require("../models");
+const { wrap, auth, fail, limit } = require("../middleware/auth");
+const { z, str, date, zone, item } = require("../validation");
+const { decide, records, checkin } = require("../controllers/membership");
+const { localDate, streak } = require("../services/time");
+const { today } = require("../services/workout");
+const cache = require("../services/cache");
+router.use(auth);
+router.get(
+  "/me",
+  wrap(async (req, res) => {
+    const u = req.user,
+      user = u.id,
+      day = localDate(new Date(), u.zone);
+    const [
+      gyms,
+      links,
+      visits,
+      notes,
+      week,
+      session,
+      history,
+      diets,
+      locations,
+    ] = await Promise.all([
+      Gym.find({ "staff.user": user }).select("name staff zone").lean(),
+      records({ user }),
+      Visit.find({ user }).sort({ at: -1 }),
+      Note.find({ user }),
+      Week.find({ user }),
+      today(user, day),
+      Day.find({ user, date: { $lt: day } }).sort({ date: -1 }),
+      Diet.find({ user, published: true }).sort({
+        effective: -1,
+        createdAt: -1,
+      }),
+      Location.find({ user, revoked: false }),
+    ]);
+    const invites = await Gym.find({ "invites.user": user })
+      .select("name invites")
+      .lean();
+    res.json({
+      user: u,
+      invites: invites.map((g) => ({
+        id: g._id,
+        name: g.name,
+        role: g.invites.find((i) => i.user === user).role,
+      })),
+      gyms: gyms.map((g) => ({
+        id: g._id,
+        name: g.name,
+        role: g.staff.find((s) => s.user === user).role,
+      })),
+      links: links.map(({ audit, ...rest }) => rest),
+      visits,
+      notes,
+      week,
+      session,
+      history,
+      diets,
+      locations,
+      day,
+      streak: streak(visits, u.zone),
+    });
+  }),
+);
+router.put(
+  "/account",
+  wrap(async (req, res) => {
+    const b = z.object({ name: str, city: str, zone }).parse(req.body);
+    await User.updateOne({ _id: req.user.id }, { $set: b });
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/requests/:id",
+  wrap(async (req, res) => {
+    await decide(
+      req.user.id,
+      req.params.id,
+      z.enum(["accepted", "declined"]).parse(req.body.state),
+    );
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/locations",
+  wrap(async (req, res) => {
+    const b = z.object({ name: str, zone }).parse(req.body);
+    res.json(
+      await Location.create({
+        ...b,
+        user: req.user.id,
+        token: crypto.randomBytes(24).toString("hex"),
+        revoked: false,
+      }),
+    );
+  }),
+);
+router.delete(
+  "/locations/:id",
+  wrap(async (req, res) => {
+    await Location.updateOne(
+      { _id: req.params.id, user: req.user.id },
+      { $set: { revoked: true } },
+    );
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/scan",
+  limit("scan", 40, 60),
+  wrap(async (req, res) => {
+    const { code } = z.object({ code: str }).parse(req.body);
+    let place, kind;
+    if (code.startsWith("gym-")) {
+      const id = await cache.get("streakbar:scan:" + code);
+      if (id) place = await Gym.findById(id);
+      kind = "gym";
+    } else {
+      place = await Location.findOne({
+        token: code,
+        user: req.user.id,
+        revoked: false,
+      });
+      kind = "personal";
+    }
+    if (!place)
+      fail(
+        410,
+        "Code expired or unavailable. Scan the current QR at your location.",
+      );
+    res.json(await checkin(req.user.id, place, kind, req.user.id, ""));
+  }),
+);
+router.put(
+  "/calendar",
+  wrap(async (req, res) => {
+    const b = z
+      .object({ date, state: z.enum(["rest", "leave", "blank"]) })
+      .parse(req.body);
+    await Note.updateOne(
+      { date: b.date, user: req.user.id },
+      { $set: { state: b.state } },
+      { upsert: true },
+    );
+    res.json({ ok: true });
+  }),
+);
+router.put(
+  "/week/:day",
+  wrap(async (req, res) => {
+    const day = z.coerce.number().int().min(0).max(6).parse(req.params.day);
+    const items = z
+      .array(item)
+      .max(80)
+      .parse(req.body.items)
+      .map((i) => ({ ...i, id: i.id || crypto.randomUUID() }));
+    await Week.updateOne(
+      { user: req.user.id, day },
+      { $set: { items } },
+      { upsert: true },
+    );
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/today",
+  wrap(async (req, res) => {
+    const b = item.parse(req.body),
+      day = localDate(new Date(), req.user.zone);
+    await today(req.user.id, day);
+    res.json(
+      await Day.findOneAndUpdate(
+        { user: req.user.id, date: day },
+        { $push: { items: { ...b, id: crypto.randomUUID(), done: false } } },
+        { new: true },
+      ),
+    );
+  }),
+);
+router.put(
+  "/today/:id",
+  wrap(async (req, res) => {
+    const done = z.boolean().parse(req.body.done);
+    const s = await Day.findOneAndUpdate(
+      {
+        user: req.user.id,
+        date: localDate(new Date(), req.user.zone),
+        "items.id": req.params.id,
+      },
+      { $set: { "items.$.done": done } },
+      { new: true },
+    );
+    if (!s) fail(404, "Exercise unavailable. Refresh Today.");
+    res.json(s);
+  }),
+);
+router.delete("/today/:id", wrap(async (req,res) => {
+  const session = await Day.findOneAndUpdate(
+    {user:req.user.id, date:localDate(new Date(),req.user.zone)},
+    {$pull:{items:{id:req.params.id}}}, {new:true}
+  );
+  if (!session) fail(404,"Daily session unavailable.");
+  res.json(session);
+}));
+module.exports = router;

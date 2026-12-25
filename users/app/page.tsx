@@ -1,0 +1,477 @@
+﻿"use client";
+import { useEffect, useState } from "react";
+import {
+  ArrowUpRight,
+  Award,
+  Bell,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  Copy,
+  Flame,
+  MapPin,
+  QrCode,
+  Search,
+} from "lucide-react";
+import Analytics from "./Analytics";
+import Calendar from "./Calendar";
+import { TodayList, Planner } from "./Workout";
+import Scanner from "./Scanner";
+import { api, fmt } from "./shared/api";
+import {
+  Auth,
+  Empty,
+  Field,
+  Form,
+  Loading,
+  Modal,
+  Qr,
+  Shell,
+  Title,
+  useAccount,
+} from "./shared/UI";
+import type { Gym, Diet, Me, Action } from "./shared/types";
+const groups: [string, string[]][] = [
+  ["Workspace", ["Today", "Visit calendar", "Workout planner", "My Analytics"]],
+  ["Membership", ["My gym", "Discover gyms", "Diet plans"]],
+  ["Personal", ["Personal QR", "Account"]],
+];
+function DietCard({ d }: { d: Diet }) {
+  return (
+    <div className="detail">
+      <p className="muted">
+        Effective{" "}
+        {fmt(d.effective, { day: "numeric", month: "long", year: "numeric" })}
+      </p>
+      {d.meals.map((meal, i) => (
+        <div key={i} className="meal">
+          <b>{meal.name}</b>
+          <p>{meal.portion}</p>
+        </div>
+      ))}
+      {d.notes && <p>{d.notes}</p>}
+    </div>
+  );
+}
+function Clubs({ gyms, open }: { gyms: Gym[]; open: (g: Gym) => void }) {
+  return (
+    <div className="photos">
+      {gyms.map((g) => (
+        <button
+          key={g._id}
+          className="card clubstrip"
+          style={{ textAlign: "left" }}
+          onClick={() => open(g)}
+        >
+          <img
+            src={g.photos[0] || "/photos/club.jpg"}
+            alt={g.name + " training floor"}
+          />
+          <div className="grow">
+            <p className="eyebrow">{g.demo ? "Demo gym" : "Training club"}</p>
+            <h3>{g.name}</h3>
+            <small>
+              {g.locality} · {g.city}
+            </small>
+          </div>
+          <ChevronRight size={16} />
+        </button>
+      ))}
+    </div>
+  );
+}
+function Membership({ m, act }: { m: Me; act: Action }) {
+  return (
+    <div className="stack">
+      {m.links.length === 0 && (
+        <div className="card">
+          <Empty>
+            Give your member ID to reception to request a membership.
+          </Empty>
+        </div>
+      )}
+      {m.links.map((l) => (
+        <section className="card" key={l._id}>
+          <h2>{l.gymName}</h2>
+          {l.periods.map((p) => (
+            <div className="row" key={p.id}>
+              <div className="grow">
+                <b>{p.plan}</b>
+                <small>
+                  {fmt(p.start)} – {fmt(p.end)} · {p.status}
+                  {p.status === "active"
+                    ? " · " +
+                      p.daysRemaining +
+                      (p.daysRemaining === 1
+                        ? " day remaining"
+                        : " days remaining")
+                    : ""}
+                </small>
+              </div>
+              {p.state === "pending" &&
+                ["accepted", "declined"].map((s) => (
+                  <button
+                    className="secondary"
+                    key={s}
+                    onClick={() =>
+                      act(
+                        () => api("/requests/" + p.id, "POST", { state: s }),
+                        "Request " + s + ".",
+                      )
+                    }
+                  >
+                    {s === "accepted" ? "Accept" : "Decline"}
+                  </button>
+                ))}
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+export default function Home() {
+  const { me: m, ready, refresh, act, logout, notice } = useAccount("users"),
+    [page, set] = useState("Today"),
+    [gyms, clubs] = useState<Gym[]>([]),
+    [problem, err] = useState(""),
+    [selected, open] = useState<Gym | null>(null),
+    [scan, scanner] = useState<string | null>(null),
+    [qr, show] = useState<{ name: string; token: string } | null>(null),
+    [search, find] = useState(""),
+    [amenity, filter] = useState(""),
+    [copied, copy] = useState(false);
+  const userId = m?.user._id;
+  useEffect(() => {
+    if (!userId) return;
+    api<Gym[]>("/discovery")
+      .then(clubs)
+      .catch((e) => err(e.message));
+    const c = new URLSearchParams(location.search).get("scan");
+    if (c) scanner(c);
+  }, [userId]);
+  if (!ready) return <Loading />;
+  if (!m)
+    return (
+      <>
+        <Auth app="users" onLogin={refresh} />
+        {notice}
+      </>
+    );
+  const activeDiet = m.diets.find((d) => d.effective <= m.day),
+    near = gyms.filter(
+      (g) => g.city.toLowerCase() === m.user.city.toLowerCase(),
+    ),
+    pending = m.links
+      .flatMap((l) => l.periods)
+      .filter((p) => p.state === "pending").length;
+  const change = (s: string) => {
+    set(s);
+    copy(false);
+    refresh().catch((e) => err(e.message));
+  };
+  return (
+    <Shell
+      app="users"
+      me={m}
+      page={page}
+      setPage={change}
+      groups={groups}
+      logout={logout}
+      action={
+        <button
+          className="iconbtn"
+          title={pending + " membership requests"}
+          aria-label="Membership requests"
+          onClick={() => set("My gym")}
+        >
+          <Bell size={15} />
+          {pending > 0 && <sup>{pending}</sup>}
+        </button>
+      }
+    >
+      <Title
+        over={
+          page === "Today"
+            ? "Training overview"
+            : groups.find((g) => g[1].includes(page))?.[0] || "Workspace"
+        }
+        title={page === "Today" ? "Today’s dashboard" : page}
+      >
+        {page === "Today" && (
+          <span className="date">
+            <CalendarDays size={15} />
+            {fmt(m.day, {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })}
+          </span>
+        )}
+      </Title>
+      {page === "Today" && (
+        <>
+          <section className="hero">
+            <div>
+              <p className="eyebrow">
+                <Flame size={16} />
+                Current visit streak
+              </p>
+              <h2>
+                {m.streak.current}-day <em>streak.</em>
+              </h2>
+              <p className="muted">
+                Gym and personal check-ins both count toward your streak.
+              </p>
+              <div className="heroActions">
+                <button className="primary" onClick={() => scanner("")}>
+                  <QrCode size={17} />
+                  Check in
+                </button>
+                <small>
+                  <Award size={15} />
+                  Personal best · {m.streak.best} days
+                </small>
+              </div>
+            </div>
+            <span className="heroTag">
+              <MapPin size={11} />
+              {near[0]?.name || "Training floor"}
+            </span>
+          </section>
+          <div className="grid2">
+            <Calendar m={m} act={act} />
+            <TodayList m={m} act={act} planner={() => set("Workout planner")} />
+          </div>
+          <div className="sectionhead">
+            <h2>Gyms near you</h2>
+            <button className="textbtn" onClick={() => set("Discover gyms")}>
+              Explore gyms <ArrowUpRight size={15} />
+            </button>
+          </div>
+          <Clubs gyms={near.slice(0, 2)} open={open} />
+          {!near.length && (
+            <Empty>{problem || "No approved gyms in your city yet."}</Empty>
+          )}
+          {activeDiet && (
+            <section className="card foot">
+              <div className="between">
+                <h2>Your diet plan</h2>
+                <button className="textbtn" onClick={() => set("Diet plans")}>
+                  View plan <ChevronRight size={14} />
+                </button>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+      {page === "My Analytics" && <Analytics m={m}/>}
+      {page === "Visit calendar" && <Calendar m={m} act={act} full />}
+      {page === "Workout planner" && <Planner m={m} act={act} />}
+      {page === "My gym" && (
+        <>
+          <div className="card between" style={{ marginBottom: 15 }}>
+            <div>
+              <p className="eyebrow">Member ID</p>
+              <h3>{m.user.memberId}</h3>
+            </div>
+            <button
+              className="secondary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(m.user.memberId);
+                  copy(true);
+                } catch {
+                  err("Select the ID and copy it manually.");
+                }
+              }}
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}{" "}
+              {copied ? "Copied" : "Copy ID"}
+            </button>
+          </div>
+          <Membership m={m} act={act} />
+        </>
+      )}
+      {page === "Diet plans" && (
+        <div className="stack">
+          {m.diets.map((d, i) => (
+            <section key={d._id} className="card">
+              <p className="eyebrow">
+                {d._id === activeDiet?._id
+                  ? "Current plan"
+                  : d.effective > m.day
+                    ? "Upcoming"
+                    : "Plan history"}
+              </p>
+              <h2>Diet plan {m.diets.length - i}</h2>
+              <DietCard d={d} />
+            </section>
+          ))}
+          {!m.diets.length && (
+            <Empty>Your trainer’s published plans will appear here.</Empty>
+          )}
+        </div>
+      )}
+      {page === "Discover gyms" && (
+        <>
+          <div className="card formgrid">
+            <label className="field">
+              Search by city, locality or gym
+              <input
+                value={search}
+                onChange={(e) => find(e.target.value)}
+                placeholder="Search gyms"
+              />
+            </label>
+            <label className="field">
+              Facility
+              <select value={amenity} onChange={(e) => filter(e.target.value)}>
+                <option value="">All facilities</option>
+                {[...new Set(gyms.flatMap((g) => g.amenities))].map((a) => (
+                  <option key={a}>{a}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="sectionhead">
+            <h2>Gym directory</h2>
+            <Search size={17} />
+          </div>
+          <Clubs
+            gyms={gyms.filter(
+              (g) =>
+                (g.name + " " + g.city + " " + g.locality)
+                  .toLowerCase()
+                  .includes(search.toLowerCase()) &&
+                (!amenity || g.amenities.includes(amenity)),
+            )}
+            open={open}
+          />
+          {!gyms.some(
+            (g) =>
+              (g.name + " " + g.city + " " + g.locality)
+                .toLowerCase()
+                .includes(search.toLowerCase()) &&
+              (!amenity || g.amenities.includes(amenity)),
+          ) && <Empty>{problem || "No matching gyms."}</Empty>}
+        </>
+      )}
+      {page === "Account" && (
+        <section className="card">
+          <p className="muted">
+            {m.user.email} · {m.user.memberId}
+          </p>
+          <Form
+            label="Save profile"
+            submit={(f) =>
+              act(() => api("/account", "PUT", Object.fromEntries(f)))
+            }
+          >
+            <Field name="name" label="Name" value={m.user.name} />
+            <Field name="city" label="City" value={m.user.city} />
+            <Field name="zone" label="Timezone" value={m.user.zone} />
+          </Form>
+          <button className="secondary" onClick={logout}>
+            Sign out
+          </button>
+        </section>
+      )}
+      {page === "Personal QR" && (
+        <div className="grid2">
+          <section className="card">
+            <h2>New training location</h2>
+            <Form
+              label="Create personal QR"
+              submit={(f) =>
+                act(
+                  () => api("/locations", "POST", Object.fromEntries(f)),
+                  "Personal QR ready.",
+                )
+              }
+            >
+              <Field name="name" label="Location name" />
+              <Field
+                name="zone"
+                label="Location timezone"
+                value={m.user.zone}
+              />
+            </Form>
+          </section>
+          <section className="card">
+            <h2>Your locations</h2>
+            {!m.locations.length && (
+              <Empty>Add a location to print your personal QR.</Empty>
+            )}
+            {m.locations.map((l) => (
+              <div className="row" key={l._id}>
+                <b className="grow">{l.name}</b>
+                <button className="textbtn" onClick={() => show(l)}>
+                  Open QR
+                </button>
+                <button
+                  className="chip"
+                  onClick={() =>
+                    act(
+                      () => api("/locations/" + l._id, "DELETE"),
+                      "QR revoked.",
+                    )
+                  }
+                >
+                  Revoke
+                </button>
+              </div>
+            ))}
+          </section>
+        </div>
+      )}
+      {selected && (
+        <Modal title={selected.name} close={() => open(null)}>
+          <img
+            className="photo"
+            src={selected.photos[0] || "/photos/club.jpg"}
+            alt={selected.name}
+          />
+          <div className="detail">
+            <p className="eyebrow">
+              {selected.demo ? "Hyderabad demo gym" : "Approved gym"}
+            </p>
+            <p>
+              {selected.address}, {selected.city}
+            </p>
+            <p>{selected.hours}</p>
+            <p>{selected.contact}</p>
+            <p>{selected.amenities.join(" · ")}</p>
+            <h3>Available plans</h3>
+            {selected.plans.map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {qr && (
+        <Modal title={qr.name} close={() => show(null)}>
+          <Qr code={qr.token} />
+          <p className="muted">
+            Personal check-in · Display with the facility’s permission.
+          </p>
+          <button className="primary" onClick={() => window.print()}>
+            Print QR
+          </button>
+        </Modal>
+      )}
+      {scan !== null && (
+        <Scanner
+          initial={scan}
+          act={act}
+          close={() => {
+            scanner(null);
+            window.history.replaceState({}, "", location.pathname);
+          }}
+        />
+      )}
+      {notice}
+    </Shell>
+  );
+}

@@ -1,0 +1,371 @@
+const router = require("express").Router();
+const crypto = require("node:crypto");
+const { User, Gym, Link, Diet, Visit } = require("../models");
+const { auth, wrap, staff, fail, limit } = require("../middleware/auth");
+const { z, str, date, email, profile } = require("../validation");
+const {
+  event,
+  enroll,
+  records,
+  metrics,
+  checkin,
+} = require("../controllers/membership");
+const { localDate, offset } = require("../services/time");
+const cache = require("../services/cache");
+const desk = staff("owner", "receptionist"),
+  owner = staff("owner"),
+  trainer = staff("trainer");
+router.use(auth);
+router.post(
+  "/invitations/:id",
+  wrap(async (req, res) => {
+    const accept = z.boolean().parse(req.body.accept);
+    const g = await Gym.findOne({
+      _id: req.params.id,
+      "invites.user": req.user.id,
+    });
+    if (!g) fail(404, "Invitation unavailable.");
+    const invite = g.invites.find((i) => i.user === req.user.id);
+    const push = {
+      audit: event(
+        req.user.id,
+        accept ? "Staff invitation accepted" : "Staff invitation declined",
+      ),
+    };
+    if (accept) push.staff = { user: req.user.id, role: invite.role };
+    const r = await Gym.updateOne(
+      {
+        _id: g.id,
+        invites: { $elemMatch: { user: req.user.id, role: invite.role } },
+        "staff.user": { $ne: req.user.id },
+      },
+      { $pull: { invites: { user: req.user.id } }, $push: push },
+    );
+    if (!r.modifiedCount) fail(409, "Invitation changed. Refresh the portal.");
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/",
+  wrap(async (req, res) => {
+    const b = profile.parse(req.body);
+    res.json(
+      await Gym.create({
+        ...b,
+        status: "pending",
+        staff: [{ user: req.user.id, role: "owner" }],
+        audit: [event(req.user.id, "Gym submitted")],
+      }),
+    );
+  }),
+);
+router.get(
+  "/:g/dashboard",
+  desk,
+  wrap(async (req, res) => {
+    const day = localDate(new Date(), req.gym.zone),
+      start = date.parse(req.query.start || offset(day, -6)),
+      end = date.parse(req.query.end || day);
+    if (start > end) fail(400, "Start date must precede end date.");
+    const staffUsers = await User.find({
+      _id: { $in: [...req.gym.staff, ...req.gym.invites].map((s) => s.user) },
+    }).select("name email");
+    res.json({
+      gym: req.gym,
+      invites: req.gym.invites.map((s) => ({
+        ...s.toObject(),
+        name: staffUsers.find((u) => u.id === s.user)?.name,
+      })),
+      staff: req.gym.staff.map((s) => ({
+        ...s.toObject(),
+        name: staffUsers.find((u) => u.id === s.user)?.name,
+        email: staffUsers.find((u) => u.id === s.user)?.email,
+      })),
+      ...(await metrics(req.gym, start, end)),
+    });
+  }),
+);
+router.put(
+  "/:g/profile",
+  owner,
+  wrap(async (req, res) => {
+    const b = profile.omit({ zone: true }).parse(req.body);
+    await Gym.updateOne(
+      { _id: req.gym.id },
+      {
+        $set: { ...b, status: "pending" },
+        $push: { audit: event(req.user.id, "Listing edited and submitted") },
+      },
+    );
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/:g/photo",
+  owner,
+  wrap(async (req, res) => {
+    if (!process.env.S3_BUCKET || !process.env.CLOUDFRONT_URL)
+      fail(503, "Photo storage is not configured.");
+    const { S3Client, PutObjectCommand } = require("@aws-sdk/client-s3"),
+      { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
+    const type = z
+        .enum(["image/jpeg", "image/png", "image/webp"])
+        .parse(req.body.type),
+      key = "gyms/" + req.gym.id + "/" + crypto.randomUUID();
+    res.json({
+      upload: await getSignedUrl(
+        new S3Client({ region: process.env.AWS_REGION }),
+        new PutObjectCommand({
+          Bucket: process.env.S3_BUCKET,
+          Key: key,
+          ContentType: type,
+        }),
+        { expiresIn: 120 },
+      ),
+      url: process.env.CLOUDFRONT_URL + "/" + key,
+    });
+  }),
+);
+router.post(
+  "/:g/photo/confirm",
+  owner,
+  wrap(async (req, res) => {
+    const url = z.string().url().parse(req.body.url);
+    if (
+      !process.env.CLOUDFRONT_URL ||
+      !url.startsWith(process.env.CLOUDFRONT_URL + "/gyms/" + req.gym.id + "/")
+    )
+      fail(400, "Invalid photo.");
+    await Gym.updateOne(
+      { _id: req.gym.id },
+      { $addToSet: { photos: url }, $set: { status: "pending" } },
+    );
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/:g/staff",
+  owner,
+  wrap(async (req, res) => {
+    const b = z
+      .object({ email, role: z.enum(["receptionist", "trainer"]) })
+      .parse(req.body);
+    const u = await User.findOne({ email: b.email });
+    if (!u) fail(404, "Ask the staff member to create an account first.");
+    const updated = await Gym.updateOne(
+      {
+        _id: req.gym.id,
+        "staff.user": { $ne: u.id },
+        "invites.user": { $ne: u.id },
+      },
+      {
+        $push: {
+          invites: { user: u.id, role: b.role },
+          audit: event(req.user.id, "Invited " + b.role + " to " + u.id),
+        },
+      },
+    );
+    if (!updated.modifiedCount)
+      fail(409, "This person already has a staff role.");
+    res.json({ ok: true });
+  }),
+);
+router.delete(
+  "/:g/staff/:u",
+  owner,
+  wrap(async (req, res) => {
+    await Gym.updateOne(
+      { _id: req.gym.id },
+      {
+        $pull: {
+          invites: { user: req.params.u },
+          staff: { user: req.params.u, role: { $ne: "owner" } },
+        },
+        $push: { audit: event(req.user.id, "Revoked staff " + req.params.u) },
+      },
+    );
+    await Link.updateMany(
+      { gym: req.gym.id, trainer: req.params.u },
+      { $unset: { trainer: 1 } },
+    );
+    res.json({ ok: true });
+  }),
+);
+router.get(
+  "/:g/lookup",
+  desk,
+  limit("lookup", 30, 60),
+  wrap(async (req, res) => {
+    const u = await User.findOne({
+      memberId: str.parse(req.query.memberId),
+    }).select("name memberId -_id");
+    if (!u) fail(404, "No account matches that member ID.");
+    res.json(u);
+  }),
+);
+router.post(
+  "/:g/enroll",
+  desk,
+  limit("enroll", 40, 60),
+  wrap(async (req, res) => {
+    const b = z
+      .object({
+        memberId: str,
+        plan: str,
+        start: date,
+        end: date,
+        details: z.string().max(500).default(""),
+      })
+      .parse(req.body);
+    await enroll(req.gym, req.user.id, b);
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/:g/cancel/:id",
+  desk,
+  wrap(async (req, res) => {
+    const row = await Link.updateOne(
+      {
+        gym: req.gym.id,
+        periods: { $elemMatch: { id: req.params.id, state: "accepted" } },
+      },
+      {
+        $set: { "periods.$.state": "cancelled" },
+        $push: {
+          audit: event(req.user.id, "Cancelled subscription " + req.params.id),
+        },
+      },
+    );
+    if (!row.modifiedCount) fail(404, "Subscription unavailable.");
+    res.json({ ok: true });
+  }),
+);
+router.post(
+  "/:g/qr",
+  desk,
+  wrap(async (req, res) => {
+    const code = "gym-" + crypto.randomBytes(24).toString("hex");
+    await cache.set("streakbar:scan:" + code, req.gym.id, 45);
+    res.json({ code, seconds: 45 });
+  }),
+);
+router.post(
+  "/:g/manual",
+  desk,
+  limit("manual", 60, 60),
+  wrap(async (req, res) => {
+    const b = z.object({ memberId: str, reason: str }).parse(req.body),
+      u = await User.findOne({ memberId: b.memberId });
+    if (!u) fail(404, "Member unavailable.");
+    res.json(await checkin(u.id, req.gym, "gym", req.user.id, b.reason));
+  }),
+);
+router.put(
+  "/:g/attendance/:id",
+  desk,
+  wrap(async (req, res) => {
+    const b = z
+      .object({ at: z.string().datetime(), reason: str })
+      .parse(req.body);
+    const at = new Date(b.at),
+      v = await Visit.findOne({
+        _id: req.params.id,
+        place: req.gym.id,
+        kind: "gym",
+      });
+    if (!v) fail(404, "Visit unavailable.");
+    if (at > new Date() || localDate(at, req.gym.zone) !== v.date)
+      fail(400, "Choose a past time on the same local visit date.");
+    const result = await Visit.updateOne(
+      { _id: v.id, at: v.at },
+      {
+        $set: { at },
+        $push: {
+          audit: event(
+            req.user.id,
+            "Corrected visit time from " +
+              v.at.toISOString() +
+              " to " +
+              at.toISOString() +
+              " ? " +
+              b.reason,
+          ),
+        },
+      },
+    );
+    if (!result.modifiedCount) fail(409, "Visit changed. Refresh and retry.");
+    res.json({ ok: true });
+  }),
+);
+router.put(
+  "/:g/assignment",
+  owner,
+  wrap(async (req, res) => {
+    const b = z.object({ user: str, trainer: str }).parse(req.body);
+    if (
+      !req.gym.staff.some((s) => s.user === b.trainer && s.role === "trainer")
+    )
+      fail(400, "Choose a trainer from this gym.");
+    const r = await Link.updateOne(
+      { gym: req.gym.id, user: b.user, "periods.state": "accepted" },
+      {
+        $set: { trainer: b.trainer },
+        $push: { audit: event(req.user.id, "Assigned trainer " + b.trainer) },
+      },
+    );
+    if (!r.matchedCount) fail(404, "Linked member unavailable.");
+    res.json({ ok: true });
+  }),
+);
+router.get(
+  "/:g/assigned",
+  trainer,
+  wrap(async (req, res) => {
+    const rows = await records({
+      gym: req.gym.id,
+      trainer: req.user.id,
+      "periods.state": "accepted",
+    });
+    res.json({
+      rows: rows.map((r) => ({
+        user: r.user,
+        name: r.name,
+        memberId: r.memberId,
+      })),
+      diets: await Diet.find({
+        gym: req.gym.id,
+        user: { $in: rows.map((r) => r.user) },
+      }).sort({ createdAt: -1 }),
+    });
+  }),
+);
+router.post(
+  "/:g/diets",
+  trainer,
+  wrap(async (req, res) => {
+    const b = z
+      .object({
+        user: str,
+        effective: date,
+        published: z.boolean(),
+        meals: z
+          .array(z.object({ name: str, portion: str }))
+          .min(1)
+          .max(30),
+        notes: z.string().max(2000),
+      })
+      .parse(req.body);
+    if (
+      !(await Link.exists({
+        gym: req.gym.id,
+        user: b.user,
+        trainer: req.user.id,
+        "periods.state": "accepted",
+      }))
+    )
+      fail(403, "This member is not assigned to you.");
+    res.json(await Diet.create({ ...b, gym: req.gym.id, author: req.user.id }));
+  }),
+);
+module.exports = router;

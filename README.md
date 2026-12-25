@@ -1,0 +1,109 @@
+# Streakbar
+
+Three responsive training-club web apps share a versioned Express API and a dedicated MongoDB database.
+
+| Workspace | Local address | Main workflows |
+| --- | --- | --- |
+| Member | http://localhost:3000 | Today, attendance calendar, discovery, subscriptions, workout planner, diet history, personal QR |
+| Gym | http://localhost:3001 | Owner onboarding, reception, enrollment, gym QR, analytics, staff invitations and trainer assignments |
+| Admin | http://localhost:3002 | Approval, suspension, account and gym search, operational details and audit history |
+| API | http://localhost:5000/api/v1/health | Health endpoint |
+
+## Local startup
+
+Use Node 22.18 or newer in the Node 22 series, npm, and a running MongoDB instance. Run commands from the repository root unless another directory is specified.
+
+1. Run `npm run install:apps` to install the four independent package locks. Each directory also supports `npm ci`.
+2. Copy `backend/.env.example` to `backend/.env`. Generate a secret with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` and set `JWT_SECRET` in that file. The default database is `streakbar`. Use a dedicated database account in deployed environments.
+3. Copy each web app’s `.env.example` to its own `.env.local`. Set `NEXT_PUBLIC_DEMO=true` only for a local seeded demonstration. This exposes demo account shortcuts and opens the seeded member dashboard automatically on the first visit. Sign out to register an account or choose a different role.
+4. Run `npm --prefix backend run seed` to create the Hyderabad demo gyms, grants, member, visit history, weekly exercises, and published diet plan. The seed preserves existing subscriptions and checklists on repeat runs.
+5. Create the first platform administrator with the explicit setup command below.
+6. Run `npm run dev` or run the four per-app commands in separate terminals. Open the member, gym, or admin address above.
+
+```powershell
+$env:ADMIN_EMAIL = 'admin@streakbar.test'
+$env:ADMIN_PASSWORD = 'StreakbarDemo1!'
+npm --prefix backend run setup:admin
+Remove-Item Env:ADMIN_PASSWORD
+Remove-Item Env:ADMIN_EMAIL
+```
+
+Use your own administrator email and password for an actual installation. The setup command creates a new identity and checks for an existing administrator.
+
+```sh
+npm --prefix backend run dev
+npm --prefix users run dev
+npm --prefix gym run dev
+npm --prefix admin run dev
+```
+
+Set backend `PORT` to override 5000. For example, use `npm --prefix users run dev -- -p 3100` to override the member dev port. Update `ORIGINS`, `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_MEMBER_URL` where appropriate. Public Next.js environment variables are baked into production builds.
+
+## Demo sign-in
+
+The local seed accounts use **StreakbarDemo1!**. The admin shortcut uses the separate bootstrap account above. Demo gyms and attendance data are fictional.
+
+| Email | Workspace and scope |
+| --- | --- |
+| member@streakbar.test | Member dashboard, Iron District membership and trainer diet |
+| independent@streakbar.test | Member dashboard, independent workouts and printable location QR |
+| owner@streakbar.test | Gym owner, Iron District in Jubilee Hills |
+| reception@streakbar.test | Gym reception, Iron District |
+| trainer@streakbar.test | Trainer, assigned Iron District member |
+| secondowner@streakbar.test | Gym owner, Forma Athletics in Banjara Hills |
+| admin@streakbar.test | Platform administration, after explicit bootstrap |
+
+## Using the workflows
+
+- **Enroll or renew.** Copy the public member ID in My gym. At the gym, open Enrollment, look up the ID, select a plan and date range, and send a request. The member accepts or declines in My gym. Refresh an already-open workspace to fetch changes made in another portal. A renewal creates a separate subscription period.
+- **Check in.** Open Reception QR on the front-desk screen, then Check in on Today. Scan or paste the QR link and confirm. Codes rotate every 30 seconds and expire after 45 seconds. Reception can record a manual visit with a reason and correct its time within the same local visit date.
+- **Train independently.** Open Personal QR, create a named location with its timezone, then open and print its QR. The owner can revoke it at any time. A QR opened in a phone camera leads to the member portal for login and confirmation. Browser camera access requires HTTPS or localhost. A phone needs a reachable HTTPS member URL and API URL.
+- **Calendar and workouts.** Select a calendar date for visits, subscriptions, and separate rest or leave notes. The visit streak uses distinct dates in the account timezone and allows today to remain open until midnight. The weekly planner supports library and custom exercises, copying days, and adding planned exercises to Today. Opening the day creates an independent daily checklist.
+- **Staff and diet plans.** An owner invites a registered account by email from Staff. The invitee signs into the gym portal to accept. Owners assign trainers in Members. Trainers select an assigned member, enter effective dates and meal/portion pairs, then save a draft or publish. Editing a version creates another version. Members see published history and the latest currently effective plan.
+- **Listings.** A member identity can submit a gym from the gym portal and gains owner access to the submitted gym. Admin approval exposes the listing in discovery. Profile edits return the listing to review. Suspension removes it from discovery and disables registered-gym check-ins.
+- **Metrics.** Active subscriptions count accepted periods covering today in the gym timezone, inclusive of both boundary dates. Expiries cover active periods ending within 30 days. Visits count durable gym attendance rows within the selected date range. Personal visits stay outside gym and admin visit totals.
+
+## Architecture and configuration
+
+The Veedly sibling checkout was inspected read-only. This implementation follows its separate Next.js App Router frontends, Tailwind styling, CommonJS Express backend, bearer authentication pattern and standalone output. It uses independent npm locks as specified in the master prompt. No Veedly credentials, databases or buckets are required.
+
+`shared/` contains the common theme, request client and React controls. Web npm lifecycle scripts copy these into each app before dev, build, lint and type checking. Restart the web dev command after editing shared sources. Member photographs live in `users/public/photos` and are copied into the other frontends. Stock images for the fictional gym listings come from [training floor](https://images.unsplash.com/photo-1534438327276-14e5300c3a48), [strength training](https://images.unsplash.com/photo-1534258936925-c58bed479fcb), and [gym interior](https://images.unsplash.com/photo-1540497077202-7c8a3999166f) photographs on Unsplash.
+
+MongoDB holds membership periods, attendance, diet versions, checklists, grants and operational audit history. Conditional single-document updates protect enrollment transitions. Unique attendance and snapshot indexes are initialized before the API listens. Redis stores counters and expiring gym scan references. Development uses an in-process fallback when `REDIS_URL` is empty. Production requires Redis.
+
+For photo uploads configure `S3_BUCKET`, `AWS_REGION` and `CLOUDFRONT_URL` without a trailing slash. Use an EC2 instance role restricted to the gym bucket, private S3 origin access through CloudFront, and bucket CORS allowing signed PUT requests from the gym portal. Uploads use gym-scoped object keys. Local demo photographs work without AWS.
+
+## Verification
+
+```sh
+npm --prefix backend run lint
+npm --prefix backend test
+npm --prefix users run lint
+npm --prefix users run typecheck
+npm --prefix gym run lint
+npm --prefix gym run typecheck
+npm --prefix admin run lint
+npm --prefix admin run typecheck
+npm run build
+```
+
+API tests use a randomly named temporary database on the configured MongoDB instance. They exercise access scope, acceptance, overlapping and adjacent dates, simultaneous scans, QR expiry, personal attendance, streaks, notes, assignment, diet publication, and login persistence. For the browser smoke test start all four services with the local demo configuration and bootstrap admin. From `backend/`, run `node scripts/browser-smoke.js`. Set `BROWSER_PATH` to an installed Chromium executable if using a different location. The test creates disposable owner and member identities, drives the three UIs, decodes a generated location QR through a synthetic browser-camera stream, verifies draft and published diet visibility, and removes its own records.
+
+## EC2, Nginx and PM2 deployment
+
+1. Provision a dedicated MongoDB database, Redis, EC2 host, and separate DNS names for the API, member, gym, and admin apps. Restrict MongoDB and Redis to private network access.
+2. Install Node, npm, Nginx and PM2. Check out the repository, run `npm run install:apps`, and configure production environments. Use a fresh JWT secret and production service credentials. Leave demo mode disabled and omit the demo seed. Set `NODE_ENV=production`, `REDIS_URL`, the three HTTPS frontend origins, and `TRUST_LOOPBACK_PROXY=true` when Nginx proxies from loopback.
+3. Build with `npm run build`. Each web postbuild copies public files and static chunks into its standalone directory. Run the explicit admin bootstrap in the backend environment.
+4. Start each process under PM2 from the repository root, with the backend environment in its own directory.
+
+```sh
+NODE_ENV=production pm2 start server.js --cwd backend --name streakbar-api
+PORT=3000 HOSTNAME=127.0.0.1 pm2 start server.js --cwd users/.next/standalone --name streakbar-users
+PORT=3001 HOSTNAME=127.0.0.1 pm2 start server.js --cwd gym/.next/standalone --name streakbar-gym
+PORT=3002 HOSTNAME=127.0.0.1 pm2 start server.js --cwd admin/.next/standalone --name streakbar-admin
+pm2 save
+```
+
+5. Configure one TLS Nginx virtual host per public origin. Proxy the member, gym, admin and API hostnames to loopback ports 3000, 3001, 3002 and 5000 respectively. Preserve the API path, including `/api/v1`. Set `Host`, `X-Forwarded-Proto`, and overwrite `X-Forwarded-For` with the client IP at the trusted edge. Restrict direct access to internal ports with the EC2 security group. Configure PM2 startup using the host’s init system.
+6. Verify the health endpoint, login, membership acceptance, and camera check-in from the deployed HTTPS origins. Rebuild the frontend when changing its public configuration.
+

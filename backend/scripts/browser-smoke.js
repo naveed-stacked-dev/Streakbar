@@ -1,0 +1,265 @@
+require("dotenv").config();
+const { chromium } = require("playwright-core"),
+  mongoose = require("mongoose"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("node:path"),
+  { randomUUID } = require("node:crypto");
+const {
+  User,
+  Gym,
+  Link,
+  Visit,
+  Day,
+  Week,
+  Location,
+  Note,
+  Diet,
+} = require("../models");
+const runId = randomUUID().slice(0, 8),
+  name = "Browser Club " + runId,
+  created = [],
+  password = "Browser-test-12345",
+  api = "http://localhost:5000/api/v1";
+let browser;
+const ids = {};
+async function signup(role) {
+  const email = role + "-" + runId + "@streakbar.test";
+  const r = await fetch(api + "/signup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Browser " + role,
+      email,
+      password,
+      zone: "Asia/Kolkata",
+      city: "Hyderabad",
+    }),
+  });
+  assert.equal(r.status, 201);
+  const u = await User.findOne({ email });
+  created.push(u.id);
+  ids[role] = u;
+  return email;
+}
+async function page(port, mobile = false) {
+  const ctx = await browser.newContext({
+    viewport: mobile
+      ? { width: 393, height: 852 }
+      : { width: 1440, height: 1000 },
+  });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(20000);
+  await p.addInitScript(() => sessionStorage.setItem("signed-out", "1"));
+  await p.goto("http://localhost:" + port);
+  return p;
+}
+async function login(p, email, pass = password) {
+  await p.getByLabel("Email", { exact: true }).fill(email);
+  await p.getByLabel("Password", { exact: true }).fill(pass);
+  await p.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+const button = (p, name) =>
+  p.getByRole("button", { name, exact: true }).first().click();
+async function qr(p) {
+  const data = await p.locator("img.qr").getAttribute("src");
+  const { PNG } = require("../../users/node_modules/pngjs"),
+    decode = require("../../users/node_modules/jsqr"),
+    png = PNG.sync.read(Buffer.from(data.split(",")[1], "base64"));
+  return decode(new Uint8ClampedArray(png.data), png.width, png.height).data;
+}
+async function run() {
+  if (process.env.NODE_ENV === "production")
+    throw Error("Local seeded demo required.");
+  await mongoose.connect(
+    process.env.MONGO_URI || "mongodb://127.0.0.1:27017/streakbar",
+  );
+  browser = await chromium.launch({
+    headless: true,
+    executablePath:
+      process.env.BROWSER_PATH ||
+      "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    args: ["--no-first-run"],
+  });
+  const demo = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+  });
+  await demo.goto("http://localhost:3000");
+  await demo.getByRole("heading", { name: "Visit calendar" }).waitFor();
+  const folder = path.resolve(__dirname, "../../.runtime");
+  fs.mkdirSync(folder, { recursive: true });
+  await demo.screenshot({
+    path: path.join(folder, "member-dashboard.png"),
+    fullPage: true,
+  });
+  const ownerEmail = await signup("owner"),
+    memberEmail = await signup("member");
+  const o = await page(3001),
+    u = await page(3000, true),
+    a = await page(3002);
+  await login(o, ownerEmail);
+  await o.getByLabel("Name", { exact: true }).fill(name);
+  for (const [label, value] of Object.entries({
+    City: "Hyderabad",
+    Locality: "Hills",
+    Address: "Test street",
+    Hours: "06:00–22:00",
+    Contact: "desk@example.test",
+    "Plans (comma separated)": "Monthly",
+    "Facilities (comma separated)": "Strength",
+  }))
+    await o.getByLabel(label, { exact: true }).fill(value);
+  await button(o, "Submit gym for approval");
+  await o.getByRole("heading", { name: "Overview" }).waitFor();
+  assert.ok(await Gym.exists({ name }));
+  await login(a, "admin@streakbar.test", "StreakbarDemo1!");
+  await a.getByLabel("Search records").fill(name);
+  await button(a, "Details");
+  await button(a, "Approve listing");
+  await a.getByText("approved · 0 recorded gym visits").waitFor();
+  console.log("Admin approved new owner listing");
+  await button(o, "Enrollment");
+  await o
+    .getByLabel("Member ID", { exact: true })
+    .first()
+    .fill(ids.member.memberId);
+  await button(o, "Look up member");
+  await o.getByText("Browser member", { exact: true }).waitFor();
+  const day = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  await o.getByLabel("Start date").fill(day);
+  await o.getByLabel("End date").fill(day);
+  await button(o, "Send request");
+  await o.getByText("Request sent for member approval.").waitFor();
+  await login(u, memberEmail);
+  await button(u, "Open navigation");
+  await button(u, "My gym");
+  await button(u, "Accept");
+  await u.getByText(/active · 1 day remaining/).waitFor();
+  console.log("Member accepted front-desk enrollment on mobile viewport");
+  await button(o, "Reception QR");
+  await o.locator("img.qr").waitFor();
+  const link = await qr(o);
+  await u.goto(link);
+  await button(u, "Confirm check-in");
+  await u.getByRole("heading", { name: "Checked in" }).waitFor();
+  await button(u, "Done");
+  await u.getByRole("button", { name: day + " visit", exact: true }).waitFor();
+  await button(u, "Add exercise");
+  await u.getByLabel("Exercise", { exact: true }).fill("Test press");
+  await u
+    .getByRole("dialog")
+    .getByRole("button", { name: "Add exercise" })
+    .click();
+  await button(u, "Complete Test press");
+  await button(u, "Open navigation");
+  await button(u, "Sign out");
+  await login(u, memberEmail);
+  await u.getByRole("button", { name: "Undo Test press" }).waitFor();
+  assert.equal(
+    await u.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    true,
+  );
+  await button(o, "Overview");
+  await o
+    .getByText("Browser member · " + day, { exact: false })
+    .first()
+    .waitFor();
+  console.log(
+    "Decoded reception QR, confirmed visit, calendar and gym analytics; checklist persisted across sign-in",
+  );
+
+  await button(u, "Open navigation");
+  await button(u, "Personal QR");
+  await u.getByLabel("Location name").fill("Home studio");
+  await button(u, "Create personal QR");
+  await button(u, "Open QR");
+  const personalImage = await u.locator("img.qr").getAttribute("src");
+  await button(u, "Close");
+  await button(u, "Open navigation");
+  await button(u, "Today");
+  await u.evaluate(async (data) => {
+    const img = new Image();
+    img.src = data;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 480;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const stream = canvas.captureStream(8);
+      ctx.drawImage(img, 0, 0, 480, 480);
+      setTimeout(() => ctx.drawImage(img, 0, 0, 480, 480), 100);
+      return stream;
+    };
+  }, personalImage);
+  await button(u, "Check in");
+  await button(u, "Open camera");
+  await u.waitForFunction(
+    () => document.querySelector("input[name=code]")?.value.length > 0,
+  );
+  await button(u, "Confirm check-in");
+  await u
+    .getByText(/Personal check-in · Home studio/)
+    .first()
+    .waitFor();
+  await button(u, "Done");
+  console.log(
+    "Browser camera decoder read a synthetic video stream and confirmed a personal check-in",
+  );
+  const trainerEmail = await signup("trainer");
+  await button(o, "Staff");
+  await o.getByLabel("Registered email").fill(trainerEmail);
+  await button(o, "Send invitation");
+  const t = await page(3001);
+  await login(t, trainerEmail);
+  await button(t, "Accept invitation");
+  await t.getByRole("heading", { name: "Assigned roster" }).waitFor();
+  await button(o, "Members");
+  await o.locator("summary").filter({ hasText: ids.member.memberId }).click();
+  await o.getByLabel("Trainer", { exact: true }).selectOption(ids.trainer.id);
+  await button(o, "Assign trainer");
+  await o.getByText("Trainer assigned.", { exact: true }).waitFor();
+  await t.reload();
+  await t.getByLabel("Name or member ID").fill(ids.member.memberId);
+  await t.getByLabel("Effective date").fill(day);
+  await t
+    .getByLabel("Meals and portions", { exact: false })
+    .fill("Lunch | One rice bowl");
+  await t.getByLabel("Notes", { exact: true }).fill("Published browser plan");
+  await t.getByLabel("Visibility").selectOption("Published");
+  await button(t, "Save plan version");
+  await t.getByText("Plan version saved.", { exact: true }).waitFor();
+  await button(t, "Edit version");
+  await t.getByLabel("Notes", { exact: true }).fill("Private draft");
+  await t.getByLabel("Visibility").selectOption("Draft");
+  await button(t, "Save plan version");
+  await t.getByText(day + " · Draft", { exact: true }).waitFor();
+  await button(u, "Open navigation");
+  await button(u, "Diet plans");
+  await u.getByText("Published browser plan", { exact: true }).waitFor();
+  assert.equal(await u.getByText("Private draft", { exact: true }).count(), 0);
+  console.log(
+    "Staff invitation, trainer assignment, published diet and private draft verified across portals",
+  );
+}
+run()
+  .catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await browser?.close();
+    if (mongoose.connection.readyState === 1) {
+      for (const model of [Link, Visit, Day, Week, Location, Note, Diet])
+        await model.deleteMany({ user: { $in: created } });
+      await Gym.deleteMany({ name, "staff.user": { $in: created } });
+      await User.deleteMany({ _id: { $in: created } });
+      await mongoose.disconnect();
+    }
+  });
