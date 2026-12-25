@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { api } from "./shared/api";
 import {
-  Auth, Field, Form,
+  Auth,
+  Field,
+  Form,
   Empty,
   Loading,
   Modal,
@@ -27,7 +29,8 @@ export default function Admin() {
     [status, filter] = useState(""),
     [d, load] = useState<Data | null>(null),
     [detail, select] = useState<Detail | null>(null),
-    [error, err] = useState(""), [requestId,create]=useState("");
+    [error, err] = useState(""),
+    [requestId, create] = useState("");
   const allowed = a.me?.user.admin,
     reload = useCallback(async () => {
       load(await api<Data>("/admin"));
@@ -100,12 +103,60 @@ export default function Admin() {
               ))}
             </div>
           )}
-          {page==="Gyms" && <button className="primary" onClick={()=>create(crypto.randomUUID())}>Add gym</button>}
-          {requestId && <Modal title="Add gym" close={()=>create("")}><Form label="Create gym" submit={async f=>{
-            const values=Object.fromEntries(f);
-            const list=(key:string)=>String(values[key]).split(",").map(s=>s.trim()).filter(Boolean);
-            if(await a.act(async()=>{await api("/admin/gyms","POST",{...values,requestId,plans:list("plans"),amenities:list("amenities")});await reload()},"Gym created."))create("");
-          }}>{["name","city","locality","address","hours","contact"].map(key=><Field key={key} name={key} label={key}/>)}<Field name="ownerEmail" label="Registered owner email" type="email"/><Field name="zone" label="Timezone" value="Asia/Kolkata"/><Field name="plans" label="Plan names (comma separated)"/><Field name="amenities" label="Facilities (comma separated)"/></Form></Modal>}
+          {page === "Gyms" && (
+            <button
+              className="primary"
+              onClick={() => create(crypto.randomUUID())}
+            >
+              Add gym
+            </button>
+          )}
+          {requestId && (
+            <Modal title="Add gym" close={() => create("")}>
+              <Form
+                label="Create gym"
+                submit={async (f) => {
+                  const values = Object.fromEntries(f);
+                  const list = (key: string) =>
+                    String(values[key])
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                  if (
+                    await a.act(async () => {
+                      await api("/admin/gyms", "POST", {
+                        ...values,
+                        requestId,
+                        plans: list("plans"),
+                        amenities: list("amenities"),
+                      });
+                      await reload();
+                    }, "Gym created.")
+                  )
+                    create("");
+                }}
+              >
+                {[
+                  "name",
+                  "city",
+                  "locality",
+                  "address",
+                  "hours",
+                  "contact",
+                ].map((key) => (
+                  <Field key={key} name={key} label={key} />
+                ))}
+                <Field
+                  name="ownerEmail"
+                  label="Registered owner email"
+                  type="email"
+                />
+                <Field name="zone" label="Timezone" value="Asia/Kolkata" />
+                <Field name="plans" label="Plan names (comma separated)" />
+                <Field name="amenities" label="Facilities (comma separated)" />
+              </Form>
+            </Modal>
+          )}
           <section className="card">
             <h2>
               {page === "Accounts" ? "Platform accounts" : "Gym directory"}
@@ -164,7 +215,7 @@ export default function Admin() {
                           <td>
                             <button
                               className="textbtn"
-                              onClick={() => open("users", u._id)}
+                              onClick={() => location.assign("/users/" + u._id)}
                             >
                               Details <ArrowUpRight size={14} />
                             </button>
@@ -184,7 +235,7 @@ export default function Admin() {
                           <td>
                             <button
                               className="textbtn"
-                              onClick={() => open("gyms", g._id)}
+                              onClick={() => location.assign("/gyms/" + g._id)}
                             >
                               Details <ArrowUpRight size={14} />
                             </button>
@@ -209,7 +260,17 @@ export default function Admin() {
             {detail.gym ? (
               <>
                 <p>
-                  <button className="secondary" onClick={()=>navigator.clipboard.writeText(detail.gym!._id)}>Copy Gym ID</button> Gym ID {detail.gym._id}<br/>{detail.gym.address} · {detail.gym.city}
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      navigator.clipboard.writeText(detail.gym!._id)
+                    }
+                  >
+                    Copy Gym ID
+                  </button>{" "}
+                  Gym ID {detail.gym._id}
+                  <br />
+                  {detail.gym.address} · {detail.gym.city}
                 </p>
                 <p>
                   {detail.gym.status} · {detail.visits?.length} recorded gym

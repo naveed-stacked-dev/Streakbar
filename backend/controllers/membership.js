@@ -3,11 +3,18 @@ const { status, localDate, offset } = require("../services/time");
 const { fail } = require("../middleware/auth");
 const { randomUUID } = require("node:crypto");
 const event = (actor, action) => ({ actor, action, at: new Date() });
+const { notify, deskNotice } = require("../services/notices");
 async function enroll(g, actor, b) {
   const user = await User.findOne({ memberId: b.memberId });
   if (!user) fail(404, "Member ID was not found.");
-  if (!g.plans.includes(b.plan) || b.start > b.end)
-    fail(400, "Choose an available plan and a valid date range.");
+  const plan = g.offers.find((p) => p.id === b.planId && !p.archived);
+  if (!plan) fail(400, "Select an active membership plan.");
+  b.plan = plan.name;
+  b.end = require("../services/plans").expiry(
+    b.start,
+    plan.duration,
+    plan.unit,
+  );
   const key = { gym: g.id, user: user.id };
   try {
     await Link.updateOne(key, { $setOnInsert: key }, { upsert: true });
@@ -21,6 +28,13 @@ async function enroll(g, actor, b) {
     start: b.start,
     end: b.end,
     details: b.details,
+    fullName: b.fullName,
+    phone: b.phone,
+    planId: plan.id,
+    price: plan.price,
+    currency: plan.currency,
+    duration: plan.duration,
+    unit: plan.unit,
   };
   const row = await Link.findOneAndUpdate(
     {
@@ -38,6 +52,17 @@ async function enroll(g, actor, b) {
     { $push: { periods: period, audit: event(actor, "Enrollment requested") } },
     { new: true },
   );
+  if (row)
+    await notify(
+      user.id,
+      g.id,
+      "user",
+      period.id,
+      "Enrollment request",
+      g.name + " ? " + period.plan,
+      "My gym",
+      "enrollment",
+    );
   if (!row) {
     const old = await Link.findOne(key);
     if (
@@ -61,11 +86,70 @@ async function decide(user, id, state) {
       $push: { audit: event(user, "Enrollment " + state) },
     },
   );
+  if (row) {
+    const gym = await Gym.findById(row.gym);
+    await deskNotice(
+      gym,
+      id + state,
+      "Enrollment " + state,
+      gym.name + " · " + id,
+      "Members",
+      "enrollment",
+    );
+    if (state === "accepted")
+      await notify(
+        user,
+        gym.id,
+        "user",
+        id + state,
+        row.periods.some((p) => p.state === "accepted")
+          ? "Membership renewal"
+          : "Membership activated",
+        gym.name,
+        "My gym",
+        "activation",
+      );
+  }
+  if (state === "accepted") {
+    const link =
+      row ||
+      (await Link.findOne({ user, periods: { $elemMatch: { id, state } } }));
+    if (link && !link.gymMemberId) {
+      const gym = await Gym.findById(link.gym);
+      await ensureMemberId(link,gym);
+    }
+  }
   if (
     !row &&
     !(await Link.exists({ user, periods: { $elemMatch: { id, state } } }))
   )
     fail(409, "This request is no longer pending.");
+}
+async function ensureMemberId(link,gym){
+      const prefix =
+        gym.name
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "-")
+          .replace(/^-|-$/g, "")
+          .slice(0, 20) || "GYM";
+      for (let attempt = 0; attempt < 12; attempt++) {
+        try {
+          await Link.updateOne(
+            { _id: link.id, gymMemberId: null },
+            {
+              $set: {
+                gymMemberId:
+                  prefix +
+                  "-" +
+                  require("node:crypto").randomInt(100000, 1000000),
+              },
+            },
+          );
+          break;
+        } catch (e) {
+          if (e.code !== 11000 || attempt === 11) throw e;
+        }
+      }
 }
 async function records(query) {
   const links = await Link.find(query).lean(),
@@ -165,4 +249,4 @@ async function checkin(user, place, kind, actor, reason) {
     throw e;
   }
 }
-module.exports = { event, enroll, decide, records, metrics, checkin };
+module.exports = { ensureMemberId,event, enroll, decide, records, metrics, checkin };

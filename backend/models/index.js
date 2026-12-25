@@ -31,6 +31,13 @@ const period = new Schema(
     start: String,
     end: String,
     details: String,
+    planId: String,
+    price: Number,
+    currency: String,
+    duration: Number,
+    unit: String,
+    fullName: String,
+    phone: String,
     state: String,
   },
   { _id: false },
@@ -42,10 +49,12 @@ const User = model("User", {
   city: String,
   zone: String,
   memberId: { type: String, unique: true },
+  audit: [audit],
   admin: Boolean,
   demo: Boolean,
 });
 const Gym = model("Gym", {
+  pin: { latitude: Number, longitude: Number },
   name: String,
   city: String,
   locality: String,
@@ -58,6 +67,19 @@ const Gym = model("Gym", {
   status: String,
   demo: Boolean,
   plans: [String],
+  roles: [{ _id: false, id: String, name: String, permissions: [String] }],
+  offers: [
+    {
+      _id: false,
+      id: String,
+      name: String,
+      price: Number,
+      currency: String,
+      duration: Number,
+      unit: String,
+      archived: Boolean,
+    },
+  ],
   invites: [{ _id: false, user: String, role: String }],
   staff: [{ _id: false, user: String, role: String }],
   audit: [audit],
@@ -68,10 +90,20 @@ const Link = model(
     gym: String,
     user: String,
     trainer: String,
+    gymMemberId: String,
     periods: [period],
     audit: [audit],
   },
-  [[{ gym: 1, user: 1 }, { unique: true }]],
+  [
+    [{ gym: 1, user: 1 }, { unique: true }],
+    [
+      { gym: 1, gymMemberId: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { gymMemberId: { $type: "string" } },
+      },
+    ],
+  ],
 );
 const Visit = model(
   "Visit",
@@ -102,9 +134,17 @@ const Note = model("Note", { user: String, date: String, state: String }, [
 const Week = model("Week", { user: String, day: Number, items: [exercise] }, [
   [{ user: 1, day: 1 }, { unique: true }],
 ]);
-const Day = model("Day", { user: String, date: String, items: [exercise] }, [
-  [{ user: 1, date: 1 }, { unique: true }],
-]);
+const Day = model(
+  "Day",
+  {
+    user: String,
+    date: String,
+    items: [exercise],
+    source: String,
+    banks: Schema.Types.Mixed,
+  },
+  [[{ user: 1, date: 1 }, { unique: true }]],
+);
 const Diet = model("Diet", {
   gym: String,
   user: String,
@@ -114,4 +154,47 @@ const Diet = model("Diet", {
   notes: String,
   published: Boolean,
 });
-module.exports = { User, Gym, Link, Visit, Location, Note, Week, Day, Diet };
+const Notice = model(
+  "Notice",
+  {
+    recipient: String,
+    gym: String,
+    scope: String,
+    eventKey: String,
+    title: String,
+    message: String,
+    destination: String,
+    type: String,
+    read: Date,
+    expires: Date,
+  },
+  [
+    [{ recipient: 1, eventKey: 1, scope: 1 }, { unique: true }],
+    [{ expires: 1 }, { expireAfterSeconds: 0 }],
+  ],
+);
+const Template = model("Template", {
+  gym: String,
+  content: Schema.Types.Mixed,
+});
+const Assignment = model("Assignment", {
+  gym: String,
+  user: String,
+  template: String,
+  effective: String,
+  content: Schema.Types.Mixed,
+});
+module.exports = {
+  Template,
+  Assignment,
+  Notice,
+  User,
+  Gym,
+  Link,
+  Visit,
+  Location,
+  Note,
+  Week,
+  Day,
+  Diet,
+};

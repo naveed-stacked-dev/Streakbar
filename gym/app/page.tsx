@@ -1,6 +1,12 @@
 ﻿"use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ClipboardList, QrCode } from "lucide-react";
+import { EnrollmentFields, OfferEditor } from "./Offers";
+import { Reports, RoleEditor } from "./shared/Reports";
+import { Templates } from "./shared/Templates";
+import Notifications from "./shared/Notifications";
+import Limited from "./Limited";
+import Pin from "./Pin";
 import { api, field, fmt } from "./shared/api";
 import {
   Auth,
@@ -52,6 +58,7 @@ function Listing({
       submit={(f) =>
         save({
           ...Object.fromEntries(f),
+          pin: f.get("pin") ? JSON.parse(String(f.get("pin"))) : undefined,
           plans: field(f, "plans")
             .split(",")
             .map((v) => v.trim())
@@ -75,6 +82,7 @@ function Listing({
           />
         ))}
       </div>
+      <Pin saved={gym?.pin} />
       {!gym && <Field name="zone" label="Gym timezone" value="Asia/Kolkata" />}
       <Field
         name="plans"
@@ -219,7 +227,8 @@ function Trainer({
               Meals and portions (one meal | portion per line)
               <textarea
                 required
-                aria-label="Meals and portions" name="meals"
+                aria-label="Meals and portions"
+                name="meals"
                 defaultValue={version?.meals
                   .map((m) => m.name + " | " + m.portion)
                   .join("\n")}
@@ -227,7 +236,11 @@ function Trainer({
             </label>
             <label>
               Notes
-              <textarea aria-label="Notes" name="notes" defaultValue={version?.notes} />
+              <textarea
+                aria-label="Notes"
+                name="notes"
+                defaultValue={version?.notes}
+              />
             </label>
             <label>
               Visibility
@@ -296,11 +309,16 @@ function Workspace({
     gid = grant?.id,
     base = "/gyms/" + gid,
     role = grant?.role,
-    tab = !grant ? "Listing" : role === "trainer" ? "Assigned members" : page;
+    tab = !grant
+      ? "Listing"
+      : role === "trainer" && page !== "Templates"
+        ? "Assigned members"
+        : page;
   const generation = useRef(0);
   const reload = useCallback(async () => {
     const request = ++generation.current;
-    if (!gid) return;
+    if (!gid || !["owner", "receptionist", "trainer"].includes(role || ""))
+      return;
     err("");
     try {
       if (role === "trainer") {
@@ -331,14 +349,18 @@ function Workspace({
           "Enrollment",
           "Members",
           "Reception QR",
+          "Templates",
+          "Reports",
           "Staff",
           "Listing",
         ]
       : role === "receptionist"
         ? ["Overview", "Enrollment", "Members", "Reception QR"]
         : role === "trainer"
-          ? ["Assigned members"]
-          : ["Listing"];
+          ? ["Assigned members", "Templates"]
+          : grant
+            ? ["Reports"]
+            : ["Listing"];
   return (
     <Shell
       app="gym"
@@ -351,24 +373,27 @@ function Workspace({
       groups={[[role || "Gym onboarding", links]]}
       logout={logout}
       action={
-        m.gyms.length > 0 ? (
-          <select
-            aria-label="Active gym"
-            value={gid}
-            onChange={(e) => {
-              pick(e.target.value);
-              set("Overview");
-              member("");
-              matched("");
-            }}
-          >
-            {m.gyms.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </select>
-        ) : null
+        <>
+          {gid && <Notifications gym={gid} go={set} />}{" "}
+          {m.gyms.length > 0 ? (
+            <select
+              aria-label="Active gym"
+              value={gid}
+              onChange={(e) => {
+                pick(e.target.value);
+                set("Overview");
+                member("");
+                matched("");
+              }}
+            >
+              {m.gyms.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </>
       }
     >
       <Title over={grant?.name || "Gym onboarding"} title={tab} />
@@ -376,6 +401,25 @@ function Workspace({
         <p role="alert" className="error">
           {error} <button onClick={reload}>Retry</button>
         </p>
+      )}
+      {(!grant || (role === "owner" && tab === "Listing")) && (
+        <details className="card">
+          <summary>Open assigned gym by Gym ID</summary>
+          <Form
+            label="Open gym setup"
+            submit={(f) =>
+              act(async () => {
+                const g = await api<{ id: string }>(
+                  "/gyms/" + encodeURIComponent(field(f, "id")) + "/onboard",
+                );
+                pick(g.id);
+                set("Listing");
+              }, "Owner access verified.")
+            }
+          >
+            <Field name="id" label="Gym ID" />
+          </Form>
+        </details>
       )}
       {m.invites.map((i) => (
         <section className="card between" key={i.id}>
@@ -398,7 +442,14 @@ function Workspace({
           ))}
         </section>
       ))}
-      {!grant ? (
+      {tab === "Templates" && gid ? (
+        <Templates key={gid} gym={gid} />
+      ) : !["owner", "receptionist", "trainer"].includes(role || "") &&
+        grant ? (
+        <Limited key={gid} path={base} />
+      ) : tab === "Reports" ? (
+        <Reports path={base} />
+      ) : !grant ? (
         <div className="card">
           <h2>Register your gym</h2>
           <Listing
@@ -610,16 +661,7 @@ function Workspace({
                     )
                   }
                 >
-                  <label>
-                    Plan
-                    <select name="plan">
-                      {data.gym.plans.map((p) => (
-                        <option key={p}>{p}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <Field name="start" type="date" label="Start date" />
-                  <Field name="end" type="date" label="End date" />
+                  <EnrollmentFields gym={data.gym} />
                   <Field
                     name="details"
                     label="Enrollment notes"
@@ -665,7 +707,7 @@ function Workspace({
                 .map((r) => (
                   <details className="foot" key={r._id}>
                     <summary>
-                      {r.name} · {r.memberId}
+                      {r.name} · {r.gymMemberId || r.memberId}
                     </summary>
                     {r.periods.map((p) => (
                       <div className="row" key={p.id}>
@@ -743,6 +785,7 @@ function Workspace({
             </section>
           )}
           {tab === "Reception QR" && <Reception id={gid} />}
+          {tab === "Staff" && role === "owner" && <RoleEditor path={base} />}
           {tab === "Staff" && role === "owner" && (
             <div className="grid2">
               <section className="card">
@@ -821,6 +864,7 @@ function Workspace({
           {tab === "Listing" && role === "owner" && (
             <section className="card">
               <p className="eyebrow">{data.gym.status} listing</p>
+              <OfferEditor gym={data.gym} write={write} />
               <Listing
                 gym={data.gym}
                 save={(b) =>

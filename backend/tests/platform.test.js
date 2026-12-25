@@ -20,6 +20,13 @@ function call(role, method, path, b) {
     .set("Authorization", "Bearer " + token(a[role]));
   return b ? r.send(b) : r;
 }
+const enrollment = { fullName: "Test member", phone: "9876543210" };
+const fix = () => ({
+  latitude: 17,
+  longitude: 78,
+  accuracy: 10,
+  timestamp: Date.now(),
+});
 before(async () => {
   await mongoose.connect(
     process.env.MONGO_URI || "mongodb://127.0.0.1:27017/streakbar",
@@ -44,6 +51,7 @@ before(async () => {
       admin: role === "admin",
     });
   const profile = {
+    pin: { latitude: 17, longitude: 78 },
     name: "Test club",
     city: "Hyderabad",
     locality: "Hills",
@@ -55,6 +63,15 @@ before(async () => {
     plans: ["Monthly"],
   };
   gym = (await call("owner", "post", "/gyms", profile).expect(200)).body._id;
+  enrollment.planId = (
+    await call("owner", "post", "/gyms/" + gym + "/plans", {
+      name: "Day pass",
+      price: 150,
+      currency: "INR",
+      duration: 1,
+      unit: "days",
+    }).expect(200)
+  ).body.id;
   other = (
     await call("other", "post", "/gyms", {
       ...profile,
@@ -85,7 +102,7 @@ after(async () => {
 });
 test("gym scope, subscription consent, inclusive renewals, concurrent attendance and trainer visibility", async () => {
   const path = "/gyms/" + gym,
-    b = { memberId: a.member.memberId, plan: "Monthly", start: day, end: day };
+    b = { memberId: a.member.memberId, ...enrollment, start: day, end: day };
   await call("owner", "get", "/gyms/" + other + "/dashboard").expect(403);
   await call("reception", "put", path + "/profile", {}).expect(403);
   await call("member", "get", "/admin").expect(403);
@@ -99,7 +116,7 @@ test("gym scope, subscription consent, inclusive renewals, concurrent attendance
   assert.equal(link.periods.length, 1);
   const code = (await call("owner", "post", path + "/qr").expect(200)).body
     .code;
-  await call("member", "post", "/scan", { code }).expect(403);
+  await call("member", "post", "/scan", { code, fix: fix() }).expect(403);
   await call("independent", "post", "/requests/" + link.periods[0].id, {
     state: "accepted",
   }).expect(409);
@@ -109,7 +126,16 @@ test("gym scope, subscription consent, inclusive renewals, concurrent attendance
     }).expect(200);
   await call("reception", "post", path + "/enroll", {
     ...b,
-    start: offset(day, -1),
+    start: day,
+    planId: (
+      await call("owner", "post", path + "/plans", {
+        name: "Other pass",
+        price: 10,
+        currency: "INR",
+        duration: 2,
+        unit: "days",
+      })
+    ).body.id,
   }).expect(409);
   await call("reception", "post", path + "/enroll", {
     ...b,
@@ -118,14 +144,14 @@ test("gym scope, subscription consent, inclusive renewals, concurrent attendance
   }).expect(200);
   const scans = await Promise.all(
     Array.from({ length: 8 }, () =>
-      call("member", "post", "/scan", { code }).expect(200),
+      call("member", "post", "/scan", { code, fix: fix() }).expect(200),
     ),
   );
   assert.equal(new Set(scans.map((s) => s.body._id)).size, 1);
   await call("member", "post", "/scan", { code: "invalid" }).expect(410);
   await cache.set("streakbar:scan:" + code, gym, 1);
   await new Promise((r) => setTimeout(r, 1050));
-  await call("member", "post", "/scan", { code }).expect(410);
+  await call("member", "post", "/scan", { code, fix: fix() }).expect(410);
   const location = (
     await call("member", "post", "/locations", {
       name: "Home",
@@ -226,7 +252,7 @@ test("expired subscription, declined request, manual attendance and audited corr
     user = a.independent;
   await call("owner", "post", path + "/enroll", {
     memberId: user.memberId,
-    plan: "Monthly",
+    ...enrollment,
     start: offset(day, -4),
     end: offset(day, -1),
   }).expect(200);
@@ -235,10 +261,10 @@ test("expired subscription, declined request, manual attendance and audited corr
     state: "accepted",
   }).expect(200);
   const code = (await call("reception", "post", path + "/qr")).body.code;
-  await call("independent", "post", "/scan", { code }).expect(403);
+  await call("independent", "post", "/scan", { code, fix: fix() }).expect(403);
   await call("owner", "post", path + "/enroll", {
     memberId: user.memberId,
-    plan: "Monthly",
+    ...enrollment,
     start: day,
     end: day,
   }).expect(200);
@@ -252,7 +278,7 @@ test("expired subscription, declined request, manual attendance and audited corr
   }).expect(403);
   await call("owner", "post", path + "/enroll", {
     memberId: user.memberId,
-    plan: "Monthly",
+    ...enrollment,
     start: day,
     end: day,
   }).expect(200);
@@ -280,7 +306,7 @@ test("expired subscription, declined request, manual attendance and audited corr
   await call("owner", "post", path + "/cancel/" + link.periods[2].id).expect(
     200,
   );
-  await call("independent", "post", "/scan", { code }).expect(403);
+  await call("independent", "post", "/scan", { code, fix: fix() }).expect(403);
 });
 test("timezone midnight, inclusive membership and streak across mixed sources", () => {
   const at = new Date("2025-04-01T19:00:00Z");
@@ -303,4 +329,34 @@ test("timezone midnight, inclusive membership and streak across mixed sources", 
     streak(visits, "Asia/Kolkata", new Date("2025-04-03T12:00Z")),
     { current: 0, best: 3 },
   );
+});
+test("distance boundaries, location freshness, accuracy, month ends and UTC expiry",()=>{
+ const {verifyPosition}=require("../services/geofence"),{expiry}=require("../services/plans"),notices=require("../services/notices");
+ const now=Date.now(),pin={latitude:0,longitude:0},point=m=>({latitude:0,longitude:m/6371008.8*180/Math.PI,accuracy:5,timestamp:now});
+ for(const m of [999,1000])assert.doesNotThrow(()=>verifyPosition(pin,point(m),now));
+ for(const fix of [point(1001),{...point(0),timestamp:now-60001},{...point(0),accuracy:101}])assert.throws(()=>verifyPosition(pin,fix,now));
+ assert.throws(()=>verifyPosition({},point(0),now));assert.equal(expiry("2024-01-31",1,"months"),"2024-02-29");assert.equal(expiry("2025-01-31",1,"months"),"2025-02-28");assert.equal(expiry("2024-02-01",1,"months"),"2024-02-29");assert.equal(notices.expiry(new Date("2024-01-31T15:45:00Z")).toISOString(),"2024-02-29T15:45:00.000Z");
+});
+test("custom grants, XLSX sheet scope, templates and notification isolation",async()=>{
+ const path="/gyms/"+gym,id=randomUUID();await call("admin","put","/admin"+path+"/roles/"+id,{name:"Limited",permissions:["roster","export"]}).expect(200);
+ await call("owner","put",path+"/staff-role",{user:a.reception.id,role:id}).expect(200);
+ await call("reception","get",path+"/dashboard").expect(403);await call("reception","get","/gyms/"+other+"/report").expect(403);
+ async function readBook(){const response=await call("reception","get",path+"/export").buffer(true).parse((response,cb)=>{const parts=[];response.on("data",b=>parts.push(b));response.on("end",()=>cb(null,Buffer.concat(parts)))}).expect(200);
+ const book=new (require("exceljs").Workbook)();await book.xlsx.load(response.body);return book}
+ const limited=await readBook();assert.ok(limited.getWorksheet("memberships"));assert.equal(limited.getWorksheet("analytics"),undefined);
+ await call("owner","put",path+"/roles/"+id,{name:"Analytics",permissions:["roster","analytics","export"]}).expect(200);
+ const full=await readBook();const report=(await call("reception","get",path+"/report")).body;assert.equal(full.getWorksheet("attendance").rowCount,report.attendance.length+1);
+ const link=await models.Link.findOne({gym,user:a.member.id});assert.match(link.gymMemberId,/^TEST-CLUB-\d{6}$/);const snapshot=link.periods[0];assert.equal(snapshot.price,150);
+ await call("owner","put",path+"/plans/"+enrollment.planId,{name:"Updated",price:500,currency:"INR",duration:1,unit:"days"}).expect(200);assert.equal((await models.Link.findById(link.id)).periods[0].price,150);
+ const content={name:"Strength day",kind:"workout",description:"Weekly",goals:["bulk"],weight:"All",difficulty:"beginner",focus:"strength",meals:[],notes:"",schedule:[{day:new Date(day+"T12:00Z").getUTCDay(),items:[{name:"Squat",sets:2,reps:8}]}],status:"published"};
+ const t=(await call("owner","post","/templates/"+gym,content).expect(200)).body;
+ const assignment=(await call("owner","post","/templates/"+gym+"/"+t._id+"/assign",{user:a.member.id,effective:day}).expect(200)).body;
+ await call("member","put","/templates/source",{source:assignment._id}).expect(200);
+ let me=(await call("member","get","/me")).body;await call("member","put","/today/"+me.session.items[0].id,{done:true}).expect(200);
+ await call("member","put","/templates/source",{source:"personal"}).expect(200);await call("member","put","/templates/source",{source:assignment._id}).expect(200);
+ assert.equal((await call("member","get","/me")).body.session.items[0].done,true);
+ await call("owner","put","/templates/"+gym+"/"+t._id,{...content,status:"archived",name:"Archived"}).expect(200);assert.equal((await call("member","get","/templates/mine")).body[0].content.name,"Strength day");
+ const n=(await call("member","get","/notifications")).body.find(n=>n.type==="assignment");assert.ok(n);await call("independent","put","/notifications/"+n._id).expect(404);
+ await call("member","put","/notifications/all").expect(200);assert.ok((await call("member","get","/notifications")).body.every(n=>n.read));await models.Notice.updateOne({_id:n._id},{$set:{expires:new Date(0)}});assert.ok(!(await call("member","get","/notifications")).body.some(r=>r._id===n._id));
+ await call("owner","post",path+"/cancel/"+snapshot.id).expect(200);assert.equal((await call("member","get","/templates/mine")).body.length,0);
 });

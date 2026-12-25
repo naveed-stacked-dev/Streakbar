@@ -1,4 +1,5 @@
 export type Person = {
+  audit?:Audit[];
   _id: string;
   name: string;
   email: string;
@@ -15,7 +16,18 @@ export type Staff = {
   email?: string;
 };
 export type Audit = { actor: string; at: string; action: string };
+export type Offer = {
+  id: string;
+  name: string;
+  duration: number;
+  unit: string;
+  price: number;
+  currency: string;
+  archived: boolean;
+};
 export type Gym = {
+  offers?: Offer[];
+  pin?: { latitude: number; longitude: number };
   _id: string;
   name: string;
   city: string;
@@ -43,6 +55,7 @@ export type Period = {
   details: string;
 };
 export type Link = {
+  gymMemberId?: string;
   _id: string;
   gym: string;
   user: string;
@@ -81,7 +94,7 @@ export type Diet = {
   meals: { name: string; portion: string }[];
   notes: string;
 };
-export type Session = { date: string; items: Item[] };
+export type Session = { source?:string;date: string; items: Item[] };
 export type Me = {
   invites: { id: string; name: string; role: string }[];
   user: Person;

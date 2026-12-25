@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
 import { Camera } from "lucide-react";
 import { api } from "./shared/api";
-import { Modal, Form, Field } from "./shared/UI";
+import { Modal, Form } from "./shared/UI";
 import type { Visit, Action } from "./shared/types";
 function parse(s: string) {
   try {
@@ -13,18 +13,18 @@ function parse(s: string) {
   }
 }
 export default function Scanner({
-  initial,
   close,
   act,
 }: {
-  initial: string;
   close: () => void;
   act: Action;
 }) {
-  const [code, set] = useState(initial),
-    [camera, start] = useState(false),
+  const [code, set] = useState(""),
+    [camera, start] = useState(true),
     [error, err] = useState(""),
     [success, ok] = useState(""),
+    fix = useRef<GeolocationPosition | null>(null),
+    [progress, report] = useState("Requesting your location…"),
     video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (!camera) return;
@@ -33,6 +33,22 @@ export default function Scanner({
       timer = 0;
     async function read() {
       try {
+        report("Requesting your location…");
+        const position = await new Promise<GeolocationPosition>(
+          (resolve, reject) =>
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 15000,
+              maximumAge: 0,
+            }),
+        );
+        if (stopped) return;
+        if (position.coords.accuracy > 100)
+          throw Error(
+            "Location accuracy exceeds 100 metres. Enable precise location and retry.",
+          );
+        fix.current = position;
+        report("Opening camera…");
         if (!navigator.mediaDevices)
           throw Error("Camera needs HTTPS or localhost.");
         stream = await navigator.mediaDevices.getUserMedia({
@@ -46,10 +62,16 @@ export default function Scanner({
         const v = video.current!;
         v.srcObject = stream;
         await v.play();
+        report("Point the camera at your QR code.");
         const c = document.createElement("canvas"),
           ctx = c.getContext("2d", { willReadFrequently: true })!;
         const frame = () => {
           if (stopped) return;
+          if (Date.now() - position.timestamp > 60000) {
+            err("Location expired. Scan again.");
+            start(false);
+            return;
+          }
           if (v.readyState >= 2) {
             c.width = 480;
             c.height = Math.round((480 * v.videoHeight) / v.videoWidth);
@@ -65,10 +87,11 @@ export default function Scanner({
           timer = window.setTimeout(frame, 170);
         };
         frame();
-      } catch {
+      } catch (e) {
         if (!stopped) {
           err(
-            "Camera unavailable. Allow camera access, paste a QR link, or ask reception for manual check-in.",
+            (e as Error)?.message ||
+              "Allow location and camera permissions, then retry.",
           );
           start(false);
         }
@@ -96,6 +119,7 @@ export default function Scanner({
             Scan your reception or personal location QR, then confirm your
             visit.
           </p>
+          {camera && <p role="status">{progress}</p>}
           {camera ? (
             <video muted playsInline ref={video} className="scanvideo" />
           ) : (
@@ -103,11 +127,12 @@ export default function Scanner({
               className="secondary foot"
               onClick={() => {
                 err("");
+                set("");
                 start(true);
               }}
             >
               <Camera size={17} />
-              Open camera
+              Scan again
             </button>
           )}
           {error && (
@@ -115,40 +140,43 @@ export default function Scanner({
               {error}
             </p>
           )}
-          <Form
-            label="Confirm check-in"
-            submit={async (f) => {
-              let label = "";
-              try {
-                const v = await api<Visit>("/scan", "POST", {
-                  code: parse(String(f.get("code"))),
-                });
-                label =
-                  (v.kind === "personal"
-                    ? "Personal check-in"
-                    : "Gym check-in") +
-                  " · " +
-                  v.name +
-                  " · " +
-                  new Date(v.at).toLocaleTimeString("en-GB", {
-                    timeZone: v.zone,
-                    hour: "2-digit",
-                    minute: "2-digit",
+          {code && (
+            <Form
+              label="Confirm check-in"
+              submit={async () => {
+                let label = "";
+                try {
+                  const v = await api<Visit>("/scan", "POST", {
+                    code,
+                    fix: fix.current && {
+                      latitude: fix.current.coords.latitude,
+                      longitude: fix.current.coords.longitude,
+                      accuracy: fix.current.coords.accuracy,
+                      timestamp: fix.current.timestamp,
+                    },
                   });
-                ok(label);
-                await act(async () => true, label);
-              } catch (e) {
-                err((e as Error).message);
-              }
-            }}
-          >
-            <Field
-              key={code}
-              name="code"
-              label="Scanned code or QR link"
-              value={code}
-            />
-          </Form>
+                  label =
+                    (v.kind === "personal"
+                      ? "Personal check-in"
+                      : "Gym check-in") +
+                    " · " +
+                    v.name +
+                    " · " +
+                    new Date(v.at).toLocaleTimeString("en-GB", {
+                      timeZone: v.zone,
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    });
+                  ok(label);
+                  await act(async () => true, label);
+                } catch (e) {
+                  err((e as Error).message);
+                }
+              }}
+            >
+              <p>QR detected. Confirm your visit.</p>
+            </Form>
+          )}
         </>
       )}
     </Modal>

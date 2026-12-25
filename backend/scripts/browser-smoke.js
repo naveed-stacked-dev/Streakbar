@@ -44,6 +44,8 @@ async function signup(role) {
 }
 async function page(port, mobile = false) {
   const ctx = await browser.newContext({
+    geolocation: { latitude: 17, longitude: 78, accuracy: 5 },
+    permissions: ["geolocation"],
     viewport: mobile
       ? { width: 393, height: 852 }
       : { width: 1440, height: 1000 },
@@ -67,6 +69,26 @@ async function qr(p) {
     decode = require("../../users/node_modules/jsqr"),
     png = PNG.sync.read(Buffer.from(data.split(",")[1], "base64"));
   return decode(new Uint8ClampedArray(png.data), png.width, png.height).data;
+}
+async function cameraScan(u, image) {
+  await u.evaluate(async (data) => {
+    const img = new Image();
+    img.src = data;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 480;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const stream = canvas.captureStream(8);
+      ctx.drawImage(img, 0, 0, 480, 480);
+      setTimeout(() => ctx.drawImage(img, 0, 0, 480, 480), 100);
+      return stream;
+    };
+  }, image);
+  await button(u, "Scan QR");
+  await u.getByText("QR detected. Confirm your visit.").waitFor();
 }
 async function run() {
   if (process.env.NODE_ENV === "production")
@@ -109,6 +131,8 @@ async function run() {
     "Facilities (comma separated)": "Strength",
   }))
     await o.getByLabel(label, { exact: true }).fill(value);
+  await button(o, "Use current location");
+  await o.getByLabel(/Confirm pin/).check();
   await button(o, "Submit gym for approval");
   await o.getByRole("heading", { name: "Overview" }).waitFor();
   assert.ok(await Gym.exists({ name }));
@@ -116,8 +140,14 @@ async function run() {
   await a.getByLabel("Search records").fill(name);
   await button(a, "Details");
   await button(a, "Approve listing");
-  await a.getByText("approved · 0 recorded gym visits").waitFor();
+  await a.getByRole("button", { name: "Copy Gym ID", exact: false }).waitFor();
   console.log("Admin approved new owner listing");
+  await button(o, "Listing");
+  await o.getByLabel("Plan name", { exact: true }).fill("Day access");
+  await o.getByLabel("Price", { exact: true }).fill("99");
+  await o.getByLabel("Unit", { exact: true }).selectOption("days");
+  await button(o, "Save plan");
+  await o.getByText("Plan saved.", { exact: true }).waitFor();
   await button(o, "Enrollment");
   await o
     .getByLabel("Member ID", { exact: true })
@@ -132,7 +162,8 @@ async function run() {
     day: "2-digit",
   }).format(new Date());
   await o.getByLabel("Start date").fill(day);
-  await o.getByLabel("End date").fill(day);
+  await o.getByLabel("Enrollment full name").fill("Test Member");
+  await o.getByLabel("Enrollment phone").fill("9876543210");
   await button(o, "Send request");
   await o.getByText("Request sent for member approval.").waitFor();
   await login(u, memberEmail);
@@ -143,8 +174,9 @@ async function run() {
   console.log("Member accepted front-desk enrollment on mobile viewport");
   await button(o, "Reception QR");
   await o.locator("img.qr").waitFor();
-  const link = await qr(o);
-  await u.goto(link);
+  await button(u, "Open navigation");
+  await button(u, "Today");
+  await cameraScan(u, await o.locator("img.qr").getAttribute("src"));
   await button(u, "Confirm check-in");
   await u.getByRole("heading", { name: "Checked in" }).waitFor();
   await button(u, "Done");
@@ -182,27 +214,7 @@ async function run() {
   await button(u, "Close");
   await button(u, "Open navigation");
   await button(u, "Today");
-  await u.evaluate(async (data) => {
-    const img = new Image();
-    img.src = data;
-    await img.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = 480;
-    canvas.height = 480;
-    const ctx = canvas.getContext("2d");
-    ctx.imageSmoothingEnabled = false;
-    navigator.mediaDevices.getUserMedia = async () => {
-      const stream = canvas.captureStream(8);
-      ctx.drawImage(img, 0, 0, 480, 480);
-      setTimeout(() => ctx.drawImage(img, 0, 0, 480, 480), 100);
-      return stream;
-    };
-  }, personalImage);
-  await button(u, "Check in");
-  await button(u, "Open camera");
-  await u.waitForFunction(
-    () => document.querySelector("input[name=code]")?.value.length > 0,
-  );
+  await cameraScan(u, personalImage);
   await button(u, "Confirm check-in");
   await u
     .getByText(/Personal check-in · Home studio/)
@@ -259,6 +271,9 @@ run()
       for (const model of [Link, Visit, Day, Week, Location, Note, Diet])
         await model.deleteMany({ user: { $in: created } });
       await Gym.deleteMany({ name, "staff.user": { $in: created } });
+      await require("../models").Notice.deleteMany({
+        recipient: { $in: created },
+      });
       await User.deleteMany({ _id: { $in: created } });
       await mongoose.disconnect();
     }

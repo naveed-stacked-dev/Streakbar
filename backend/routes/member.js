@@ -66,9 +66,14 @@ router.get(
       visits,
       notes,
       week,
-      session,
-      history,
-      diets,
+      session:{date:session.date,items:session.items,source:session.source},
+      history:history.map(d=>({date:d.date,items:d.items})),
+      diets: diets.filter((d) =>
+        links.some(
+          (l) =>
+            l.gym === d.gym && l.periods.some((p) => p.status === "active"),
+        ),
+      ),
       locations,
       day,
       streak: streak(visits, u.zone),
@@ -141,6 +146,8 @@ router.post(
         410,
         "Code expired or unavailable. Scan the current QR at your location.",
       );
+    if (kind === "gym")
+      require("../services/geofence").verifyPosition(place.pin, req.body.fix);
     res.json(await checkin(req.user.id, place, kind, req.user.id, ""));
   }),
 );
@@ -207,12 +214,16 @@ router.put(
     res.json(s);
   }),
 );
-router.delete("/today/:id", wrap(async (req,res) => {
-  const session = await Day.findOneAndUpdate(
-    {user:req.user.id, date:localDate(new Date(),req.user.zone)},
-    {$pull:{items:{id:req.params.id}}}, {new:true}
-  );
-  if (!session) fail(404,"Daily session unavailable.");
-  res.json(session);
-}));
+router.delete(
+  "/today/:id",
+  wrap(async (req, res) => {
+    const session = await Day.findOneAndUpdate(
+      { user: req.user.id, date: localDate(new Date(), req.user.zone) },
+      { $pull: { items: { id: req.params.id } } },
+      { new: true },
+    );
+    if (!session) fail(404, "Daily session unavailable.");
+    res.json(session);
+  }),
+);
 module.exports = router;

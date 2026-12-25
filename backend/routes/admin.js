@@ -8,16 +8,32 @@ router.use(auth, (req, res, next) => {
     return res.status(403).json({ error: "Platform admin access required." });
   next();
 });
-router.post("/gyms", wrap(async (req,res)=>{
-  const {profile,email}=require("../validation");
-  const input=profile.extend({ownerEmail:email,requestId:z.string().uuid()}).parse(req.body);
-  const {ownerEmail,requestId,...fields}=input;
-  const owner=await User.findOne({email:ownerEmail});
-  if(!owner) fail(404,"Ask the owner to register their account first.");
-  const id="GYM-"+requestId.toUpperCase();
-  const gym=await Gym.findOneAndUpdate({_id:id},{$setOnInsert:{...fields,status:"approved",staff:[{user:owner.id,role:"owner"}],audit:[event(req.user.id,"Gym created and owner linked")]}},{upsert:true,new:true});
-  res.json(gym);
-}));
+router.post(
+  "/gyms",
+  wrap(async (req, res) => {
+    const { profile, email } = require("../validation");
+    const input = profile
+      .extend({ ownerEmail: email, requestId: z.string().uuid() })
+      .parse(req.body);
+    const { ownerEmail, requestId, ...fields } = input;
+    const owner = await User.findOne({ email: ownerEmail });
+    if (!owner) fail(404, "Ask the owner to register their account first.");
+    const id = "GYM-" + requestId.toUpperCase();
+    const gym = await Gym.findOneAndUpdate(
+      { _id: id },
+      {
+        $setOnInsert: {
+          ...fields,
+          status: "approved",
+          staff: [{ user: owner.id, role: "owner" }],
+          audit: [event(req.user.id, "Gym created and owner linked")],
+        },
+      },
+      { upsert: true, new: true },
+    );
+    res.json(gym);
+  }),
+);
 router.get(
   "/",
   wrap(async (req, res) => {
@@ -44,6 +60,11 @@ router.get(
     if (!gym) fail(404, "Gym unavailable.");
     res.json({
       gym,
+      owners: await User.find({
+        _id: {
+          $in: gym.staff.filter((s) => s.role === "owner").map((s) => s.user),
+        },
+      }).select("name email"),
       links: await records({ gym: gym.id }),
       visits: await Visit.find({ kind: "gym", place: gym.id }).sort({ at: -1 }),
     });
@@ -56,6 +77,7 @@ router.get(
     if (!user) fail(404, "Account unavailable.");
     res.json({
       user,
+      visits: await Visit.find({ user: user.id, kind: "gym" }),
       links: await records({ user: user.id }),
       staff: await Gym.find({ "staff.user": user.id }).select("name staff"),
     });
@@ -71,6 +93,88 @@ router.put(
     });
     if (!row) fail(404, "Gym unavailable.");
     res.json({ ok: true });
+  }),
+);
+const { managers, report, workbook } = require("../services/reporting");
+const gymById = wrap(async (req, res, next) => {
+  req.gym = await Gym.findById(req.params.id);
+  if (!req.gym) fail(404, "Gym unavailable.");
+  next();
+});
+managers(
+  router,
+  "/gyms/:g",
+  wrap(async (req, res, next) => {
+    req.gym = await Gym.findById(req.params.g);
+    if (!req.gym) fail(404, "Gym unavailable.");
+    next();
+  }),
+);
+router.get(
+  "/gyms/:id/report",
+  gymById,
+  wrap(async (req, res) => res.json(await report(req.gym, req.query, true))),
+);
+router.get(
+  "/gyms/:id/export",
+  gymById,
+  wrap(async (req, res) => {
+    const g = req.gym,
+      { start, end, ...sheets } = await report(g, req.query, true);
+    await Gym.updateOne(
+      { _id: g.id },
+      { $push: { audit: event(req.user.id, "Admin exported gym workbook") } },
+    );
+    await workbook(res, "gym-" + g.id, {
+      Profile: [
+        {
+          id: g.id,
+          name: g.name,
+          address:g.address,city:g.city,locality:g.locality,hours:g.hours,contact:g.contact,facilities:g.amenities.join(", "),timezone:g.zone,
+          status: g.status,
+          start,
+          end,
+        },
+      ],
+      Roles:g.roles.map(r=>({name:r.name,id:r.id,permissions:r.permissions.join(", ")})),
+      Staff: g.staff.map((p) => p.toObject()),
+      ...sheets,
+    });
+  }),
+);
+router.get(
+  "/users/:id/export",
+  wrap(async (req, res) => {
+    const u = await User.findById(req.params.id);
+    if (!u) fail(404, "User unavailable.");
+    const links = await records({ user: u.id });
+    await User.updateOne(
+      { _id: u.id },
+      {
+        $push: { audit: event(req.user.id, "Admin exported account workbook") },
+      },
+    );
+    await workbook(res, "account-" + u.memberId, {
+      Account: [
+        { name: u.name, email: u.email, memberId: u.memberId, city: u.city },
+      ],
+      Memberships: links.flatMap((l) =>
+        l.periods.map((p) => ({
+          gym: l.gymName,
+          member: l.gymMemberId,
+          plan: p.plan,
+          start: p.start,
+          end: p.end,
+          status: p.status,
+          price: p.price,
+          currency: p.currency,
+        })),
+      ),
+      Attendance: (await Visit.find({ user: u.id, kind: "gym" })).map((v) => ({
+        gym: v.name,
+        date: v.date,
+      })),
+    });
   }),
 );
 module.exports = router;

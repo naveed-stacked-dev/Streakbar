@@ -1,4 +1,11 @@
 const router = require("express").Router();
+const {
+  permit,
+  rights,
+  managers,
+  report,
+  workbook,
+} = require("../services/reporting");
 const crypto = require("node:crypto");
 const { User, Gym, Link, Diet, Visit } = require("../models");
 const { auth, wrap, staff, fail, limit } = require("../middleware/auth");
@@ -145,7 +152,7 @@ router.post(
 );
 router.post(
   "/:g/staff",
-  owner,
+  permit("staff"),
   wrap(async (req, res) => {
     const b = z
       .object({ email, role: z.enum(["receptionist", "trainer"]) })
@@ -172,7 +179,7 @@ router.post(
 );
 router.delete(
   "/:g/staff/:u",
-  owner,
+  permit("staff"),
   wrap(async (req, res) => {
     await Gym.updateOne(
       { _id: req.gym.id },
@@ -193,7 +200,7 @@ router.delete(
 );
 router.get(
   "/:g/lookup",
-  desk,
+  permit("enroll"),
   limit("lookup", 30, 60),
   wrap(async (req, res) => {
     const u = await User.findOne({
@@ -203,17 +210,77 @@ router.get(
     res.json(u);
   }),
 );
+const offer = z.object({
+  name: str,
+  price: z.number().nonnegative().max(1e8),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  duration: z.number().int().min(1).max(120),
+  unit: z.enum(["days", "weeks", "months"]),
+  archived: z.boolean().default(false),
+});
+router.post(
+  "/:g/plans",
+  permit("plans"),
+  wrap(async (req, res) => {
+    const plan = { ...offer.parse(req.body), id: crypto.randomUUID() };
+    await Gym.updateOne(
+      { _id: req.gym.id },
+      {
+        $push: {
+          offers: plan,
+          audit: event(req.user.id, "Created plan " + plan.name),
+        },
+      },
+    );
+    res.json(plan);
+  }),
+);
+router.put(
+  "/:g/plans/:id",
+  permit("plans"),
+  wrap(async (req, res) => {
+    const plan = { ...offer.parse(req.body), id: req.params.id };
+    const result = await Gym.updateOne(
+      { _id: req.gym.id, "offers.id": plan.id },
+      {
+        $set: { "offers.$": plan },
+        $push: { audit: event(req.user.id, "Updated plan " + plan.name) },
+      },
+    );
+    if (!result.matchedCount) fail(404, "Plan unavailable.");
+    res.json(plan);
+  }),
+);
+router.get(
+  "/:g/expiry",
+  permit("enroll"),
+  wrap(async (req, res) => {
+    const plan = req.gym.offers.find(
+      (p) => p.id === req.query.planId && !p.archived,
+    );
+    if (!plan) fail(404, "Plan unavailable.");
+    res.json({
+      end: require("../services/plans").expiry(
+        date.parse(req.query.start),
+        plan.duration,
+        plan.unit,
+      ),
+    });
+  }),
+);
 router.post(
   "/:g/enroll",
-  desk,
+  permit("enroll"),
   limit("enroll", 40, 60),
   wrap(async (req, res) => {
     const b = z
       .object({
         memberId: str,
-        plan: str,
+        planId: str,
+        fullName: str.min(2),
+        phone: z.string().regex(/^\+?[0-9][0-9 ()-]{5,20}[0-9]$/),
         start: date,
-        end: date,
+
         details: z.string().max(500).default(""),
       })
       .parse(req.body);
@@ -365,7 +432,81 @@ router.post(
       }))
     )
       fail(403, "This member is not assigned to you.");
-    res.json(await Diet.create({ ...b, gym: req.gym.id, author: req.user.id }));
+    const diet = await Diet.create({
+      ...b,
+      gym: req.gym.id,
+      author: req.user.id,
+    });
+    if (diet.published)
+      await require("../services/notices").notify(
+        b.user,
+        req.gym.id,
+        "user",
+        diet.id,
+        "Diet plan updated",
+        req.gym.name,
+        "Diet plans",
+        "diet",
+      );
+    res.json(diet);
+  }),
+);
+router.get(
+  "/:g/onboard",
+  owner,
+  wrap(async (req, res) => res.json({ id: req.gym.id, name: req.gym.name })),
+);
+router.get(
+  "/:g/access",
+  wrap(async (req, res) => {
+    const g = await Gym.findOne({
+      _id: req.params.g,
+      "staff.user": req.user.id,
+    });
+    if (!g) fail(403, "Gym access required.");
+    res.json({
+      permissions: rights(g, req.user.id),
+      gym: { _id: g.id, name: g.name, offers: g.offers },
+    });
+  }),
+);
+managers(router, "/:g", owner);
+router.get(
+  "/:g/report",
+  permit("roster"),
+  wrap(async (req, res) =>
+    res.json(
+      await report(
+        req.gym,
+        req.query,
+        rights(req.gym, req.user.id).includes("analytics"),
+      ),
+    ),
+  ),
+);
+router.get(
+  "/:g/export",
+  permit("export"),
+  wrap(async (req, res) => {
+    const keys = rights(req.gym, req.user.id);
+    if (!keys.includes("roster")) fail(403, "Roster access required.");
+    const { start, end, ...sheets } = await report(
+      req.gym,
+      req.query,
+      keys.includes("analytics"),
+    );
+    await Gym.updateOne(
+      { _id: req.gym.id },
+      {
+        $push: {
+          audit: event(
+            req.user.id,
+            "Workbook exported " + start + " to " + end,
+          ),
+        },
+      },
+    );
+    await workbook(res, "gym-" + req.gym.id, sheets);
   }),
 );
 module.exports = router;

@@ -128,7 +128,18 @@ export function TodayList({
               <b className={i.done ? "done" : ""}>{i.name}</b>
               <small>{volume(i)}</small>
             </div>
-            <button className="iconbtn" aria-label={"Remove "+i.name+" from Today"} onClick={()=>act(()=>api("/today/"+i.id,"DELETE"),"Exercise removed from Today.")}><Trash2 size={16}/></button>
+            <button
+              className="iconbtn"
+              aria-label={"Remove " + i.name + " from Today"}
+              onClick={() =>
+                act(
+                  () => api("/today/" + i.id, "DELETE"),
+                  "Exercise removed from Today.",
+                )
+              }
+            >
+              <Trash2 size={16} />
+            </button>
           </div>
         ))}
         {!items.length && (

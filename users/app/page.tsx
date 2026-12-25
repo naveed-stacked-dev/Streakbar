@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
   Award,
-  Bell,
   CalendarDays,
   Check,
   ChevronRight,
@@ -13,7 +12,9 @@ import {
   QrCode,
   Search,
 } from "lucide-react";
+import { AssignedPlans } from "./shared/Templates";
 import Analytics from "./Analytics";
+import Notifications from "./shared/Notifications";
 import Calendar from "./Calendar";
 import { TodayList, Planner } from "./Workout";
 import Scanner from "./Scanner";
@@ -32,7 +33,7 @@ import {
 } from "./shared/UI";
 import type { Gym, Diet, Me, Action } from "./shared/types";
 const groups: [string, string[]][] = [
-  ["Workspace", ["Today", "Visit calendar", "Workout planner", "My Analytics"]],
+  ["Workspace", ["Today", "Visit calendar", "Plans", "My Analytics"]],
   ["Membership", ["My gym", "Discover gyms", "Diet plans"]],
   ["Personal", ["Personal QR", "Account"]],
 ];
@@ -93,6 +94,7 @@ function Membership({ m, act }: { m: Me; act: Action }) {
       {m.links.map((l) => (
         <section className="card" key={l._id}>
           <h2>{l.gymName}</h2>
+          {l.gymMemberId && <p>Gym member ID {l.gymMemberId}</p>}
           {l.periods.map((p) => (
             <div className="row" key={p.id}>
               <div className="grow">
@@ -147,8 +149,6 @@ export default function Home() {
     api<Gym[]>("/discovery")
       .then(clubs)
       .catch((e) => err(e.message));
-    const c = new URLSearchParams(location.search).get("scan");
-    if (c) scanner(c);
   }, [userId]);
   if (!ready) return <Loading />;
   if (!m)
@@ -161,10 +161,7 @@ export default function Home() {
   const activeDiet = m.diets.find((d) => d.effective <= m.day),
     near = gyms.filter(
       (g) => g.city.toLowerCase() === m.user.city.toLowerCase(),
-    ),
-    pending = m.links
-      .flatMap((l) => l.periods)
-      .filter((p) => p.state === "pending").length;
+    );
   const change = (s: string) => {
     set(s);
     copy(false);
@@ -178,17 +175,7 @@ export default function Home() {
       setPage={change}
       groups={groups}
       logout={logout}
-      action={
-        <button
-          className="iconbtn"
-          title={pending + " membership requests"}
-          aria-label="Membership requests"
-          onClick={() => set("My gym")}
-        >
-          <Bell size={15} />
-          {pending > 0 && <sup>{pending}</sup>}
-        </button>
-      }
+      action={<Notifications go={change} />}
     >
       <Title
         over={
@@ -227,7 +214,7 @@ export default function Home() {
               <div className="heroActions">
                 <button className="primary" onClick={() => scanner("")}>
                   <QrCode size={17} />
-                  Check in
+                  Scan QR
                 </button>
                 <small>
                   <Award size={15} />
@@ -242,7 +229,7 @@ export default function Home() {
           </section>
           <div className="grid2">
             <Calendar m={m} act={act} />
-            <TodayList m={m} act={act} planner={() => set("Workout planner")} />
+            <TodayList m={m} act={act} planner={() => set("Plans")} />
           </div>
           <div className="sectionhead">
             <h2>Gyms near you</h2>
@@ -266,9 +253,14 @@ export default function Home() {
           )}
         </>
       )}
-      {page === "My Analytics" && <Analytics m={m}/>}
+      {page === "My Analytics" && <Analytics m={m} />}
       {page === "Visit calendar" && <Calendar m={m} act={act} full />}
-      {page === "Workout planner" && <Planner m={m} act={act} />}
+      {page === "Plans" && (
+        <>
+          <AssignedPlans m={m} act={act} />
+          <Planner m={m} act={act} />
+        </>
+      )}
       {page === "My gym" && (
         <>
           <div className="card between" style={{ marginBottom: 15 }}>
@@ -463,7 +455,6 @@ export default function Home() {
       )}
       {scan !== null && (
         <Scanner
-          initial={scan}
           act={act}
           close={() => {
             scanner(null);

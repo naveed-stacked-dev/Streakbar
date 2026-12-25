@@ -70,6 +70,8 @@ r.get(
     );
   }),
 );
+r.use("/templates", require("./routes/templates"));
+r.use("/notifications", require("./routes/notices"));
 r.use("/admin", require("./routes/admin"));
 r.use("/gyms", require("./routes/gym"));
 r.use("/", require("./routes/member"));
@@ -77,16 +79,14 @@ app.use("/api/v1", r);
 app.use((err, req, res, next) => {
   const code =
     err.status || (err.issues ? 400 : err.code === 11000 ? 409 : 500);
-  res
-    .status(code)
-    .json({
-      error: err.issues
-        ? err.issues.map((i) => i.path.join(".") + " " + i.message).join(", ")
-        : code === 409 && err.code === 11000
-          ? "That record already exists."
-          : code >= 500
-            ? "Service unavailable. Please try again."
-            : err.message,
-    });
+  res.status(code).json({
+    error: err.issues
+      ? err.issues.map((i) => i.path.join(".") + " " + i.message).join(", ")
+      : code === 409 && err.code === 11000
+        ? "That record already exists."
+        : code >= 500
+          ? "Service unavailable. Please try again."
+          : err.message,
+  });
 });
 module.exports = app;
