@@ -5,14 +5,10 @@
   "scripts": {
     "dev": "next dev --webpack -p 3002",
     "build": "next build --webpack",
-    "start": "node ../scripts/standalone.cjs start",
+    "start": "node scripts/standalone.cjs start",
     "lint": "eslint app",
     "typecheck": "tsc --noEmit",
-    "predev": "node ../scripts/prepare-web.cjs",
-    "prebuild": "node ../scripts/prepare-web.cjs",
-    "prelint": "node ../scripts/prepare-web.cjs",
-    "pretypecheck": "node ../scripts/prepare-web.cjs",
-    "postbuild": "node ../scripts/standalone.cjs"
+    "postbuild": "node scripts/standalone.cjs"
   },
   "dependencies": {
     "next": "16.2.6",

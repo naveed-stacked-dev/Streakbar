@@ -5,7 +5,3 @@ node_modules/
 *.tsbuildinfo
 .runtime/
 *.log
-
-*/app/shared/
-
-/users/app/SharedPin.tsx
