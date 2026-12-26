@@ -296,6 +296,19 @@ async function run() {
   await u
     .getByRole("button", { name: "Complete Test squat", exact: true })
     .waitFor();
+
+  async function memberPage(label){await button(u,"Open navigation");await button(u,label)}
+  await u.getByRole("button",{name:"Undo Test press",exact:true}).waitFor();
+  const testRows=[{id:randomUUID(),name:"Cable row",sets:3,reps:9},{id:randomUUID(),name:"Cable row",sets:2,reps:6}];
+  await Week.updateOne({user:ids.member.id,day:new Date(day+"T12:00Z").getUTCDay()},{$set:{items:testRows}},{upsert:true});
+  await memberPage("Plans");await button(u,"Use personal plan for Today");await u.getByText("Personal checklist restored.",{exact:true}).waitFor();await button(u,"View today’s workout");
+  await u.getByRole("button",{name:"Undo Test press",exact:true}).waitFor();
+  for(let n=0;n<2;n++){await u.getByRole("button",{name:"Remove Cable row from Today",exact:true}).first().click();await u.waitForFunction(n=>document.querySelectorAll('[aria-label="Remove Cable row from Today"]').length===n,1-n)}
+  await button(u,"Remove Test press from Today");await u.reload();await u.getByText(/Your checklist is empty/).waitFor();
+  await memberPage("Plans");await u.getByRole("button",{name:"Add to Today",exact:true}).last().click();await u.getByText("Added to Today.",{exact:true}).waitFor();await button(u,"View today’s workout");await u.reload();await u.getByText("2 sets · 6 reps",{exact:true}).waitFor();
+  assert.equal(await u.getByRole("button",{name:"Complete Cable row",exact:true}).count(),1);
+  await memberPage("Plans");await button(u,"Use personal plan for Today");await u.getByText("Personal checklist restored.",{exact:true}).waitFor();await button(u,"View today’s workout");await u.reload();await u.getByText("3 sets · 9 reps",{exact:true}).waitFor();assert.equal(await u.getByRole("button",{name:"Complete Cable row",exact:true}).count(),2);
+  console.log("Daily custom progress, explicit restoration, repeated exercises, row addition and reload verified");
   const downloadEvent = a.waitForEvent("download");
   await button(a, "Download Excel workbook");
   const download = await downloadEvent;

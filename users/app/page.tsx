@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
@@ -15,6 +15,7 @@ import {
 import { AssignedPlans } from "./shared/Templates";
 import Analytics from "./Analytics";
 import Notifications from "./shared/Notifications";
+import Discovery from "./Discovery";
 import Calendar from "./Calendar";
 import { TodayList, Planner } from "./Workout";
 import Scanner from "./Scanner";
@@ -137,7 +138,7 @@ export default function Home() {
     [page, set] = useState("Today"),
     [gyms, clubs] = useState<Gym[]>([]),
     [problem, err] = useState(""),
-    [selected, open] = useState<Gym | null>(null),
+    [detailId, setDetailId] = useState(""),
     [scan, scanner] = useState<string | null>(null),
     [qr, show] = useState<{ name: string; token: string } | null>(null),
     [search, find] = useState(""),
@@ -150,6 +151,26 @@ export default function Home() {
       .then(clubs)
       .catch((e) => err(e.message));
   }, [userId]);
+  useEffect(() => {
+    function syncDetail() {
+      const id = new URL(window.location.href).searchParams.get("gym") || "";
+      setDetailId(id);
+      if (id) set("Discover gyms");
+    }
+    syncDetail();
+    window.addEventListener("popstate", syncDetail);
+    return () => window.removeEventListener("popstate", syncDetail);
+  }, []);
+  const selected = gyms.find((gym) => gym._id === detailId);
+  function open(gym: Gym | null) {
+    const url = new URL(window.location.href);
+    if (gym) url.searchParams.set("gym", gym._id);
+    else url.searchParams.delete("gym");
+    window.history.pushState({}, "", url);
+    setDetailId(gym?._id || "");
+    set("Discover gyms");
+    window.scrollTo(0, 0);
+  }
   if (!ready) return <Loading />;
   if (!m)
     return (
@@ -163,6 +184,7 @@ export default function Home() {
       (g) => g.city.toLowerCase() === m.user.city.toLowerCase(),
     );
   const change = (s: string) => {
+    if (detailId) open(null);
     set(s);
     copy(false);
     refresh().catch((e) => err(e.message));
@@ -183,7 +205,7 @@ export default function Home() {
             ? "Training overview"
             : groups.find((g) => g[1].includes(page))?.[0] || "Workspace"
         }
-        title={page === "Today" ? "Today’s dashboard" : page}
+        title={selected ? selected.name : page === "Today" ? "Today’s dashboard" : page}
       >
         {page === "Today" && (
           <span className="date">
@@ -257,6 +279,15 @@ export default function Home() {
       {page === "Visit calendar" && <Calendar m={m} act={act} full />}
       {page === "Plans" && (
         <>
+          <div className="between sectionhead">
+            <p>
+              Apply the schedule for{" "}
+              {fmt(m.day, { weekday: "long", day: "numeric", month: "long" })}.
+            </p>
+            <button className="secondary" onClick={() => set("Today")}>
+              View today’s workout
+            </button>
+          </div>
           <AssignedPlans m={m} act={act} />
           <Planner m={m} act={act} />
         </>
@@ -298,6 +329,7 @@ export default function Home() {
                     : "Plan history"}
               </p>
               <h2>Diet plan {m.diets.length - i}</h2>
+              <p>{m.links.find((l) => l.gym === d.gym)?.gymName}</p>
               <DietCard d={d} />
             </section>
           ))}
@@ -306,7 +338,7 @@ export default function Home() {
           )}
         </div>
       )}
-      {page === "Discover gyms" && (
+      {page === "Discover gyms" && !selected && (
         <>
           <div className="card formgrid">
             <label className="field">
@@ -331,7 +363,7 @@ export default function Home() {
             <h2>Gym directory</h2>
             <Search size={17} />
           </div>
-          <Clubs
+          <Discovery
             gyms={gyms.filter(
               (g) =>
                 (g.name + " " + g.city + " " + g.locality)
@@ -419,7 +451,8 @@ export default function Home() {
         </div>
       )}
       {selected && (
-        <Modal title={selected.name} close={() => open(null)}>
+        <section className="card gymDetail">
+          <button className="secondary" onClick={() => open(null)}>Back to directory</button>
           <img
             className="photo"
             src={selected.photos[0] || "/photos/club.jpg"}
@@ -432,15 +465,15 @@ export default function Home() {
             <p>
               {selected.address}, {selected.city}
             </p>
-            <p>{selected.hours}</p>
-            <p>{selected.contact}</p>
+            {selected.hours && <p><b>Opening hours</b><br />{selected.hours}</p>}
+            {selected.contact && <p><b>Contact</b><br />{selected.contact}</p>}
             <p>{selected.amenities.join(" · ")}</p>
             <h3>Available plans</h3>
             {selected.plans.map((p) => (
               <p key={p}>{p}</p>
             ))}
           </div>
-        </Modal>
+        </section>
       )}
       {qr && (
         <Modal title={qr.name} close={() => show(null)}>

@@ -21,6 +21,29 @@ function call(role, method, path, b) {
   return b ? r.send(b) : r;
 }
 const enrollment = { fullName: "Test member", phone: "9876543210" };
+test("rest day reapplication and next-date checklist preserve daily history", async () => {
+  const role = "calendarTest";
+  a[role] = await models.User.create({
+    email: "calendar@test.local", memberId: randomUUID(), name: "Calendar",
+    zone: "Asia/Kolkata", city: "Hyderabad",
+  });
+  const user = a[role].id;
+  const { today } = require("../services/workout");
+  const tomorrow = offset(day, 1);
+  const weekday = new Date(tomorrow + "T12:00Z").getUTCDay();
+  const row = { id: randomUUID(), name: "Walk", minutes: 15 };
+  await call(role, "put", "/week/" + weekday, {items: [row]}).expect(200);
+  const custom = (await call(role, "post", "/today", {name: "Stretch", minutes: 5}).expect(200)).body.items[0];
+  await call(role, "put", "/today/" + custom.id, {done:true}).expect(200);
+  await call(role, "put", "/templates/source", {source:"personal"}).expect(200);
+  await call(role, "put", "/templates/source", {source:randomUUID()}).expect(403);
+  const before = await models.Day.findOne({user, date:day}).lean();
+  assert.deepEqual(before.items.map((i) => [i.id, i.done]), [[custom.id, true]]);
+  const next = await today(user, tomorrow);
+  assert.deepEqual(next.items.map((i) => [i.name, i.minutes, i.done]), [["Walk",15,false]]);
+  assert.deepEqual(await models.Day.findOne({user, date:day}).lean(), before);
+  assert.equal((await models.Week.findOne({user, day:weekday})).items[0].id, row.id);
+});
 const fix = () => ({
   latitude: 17,
   longitude: 78,

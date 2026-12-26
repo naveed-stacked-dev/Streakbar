@@ -245,14 +245,22 @@ export function AssignedPlans({ m, act }: { m: Me; act: Action }) {
               {v.name} · {v.portion}
             </p>
           ))}
-          {a.content.schedule
-            .filter((d) => d.items.length)
-            .map((d) => (
-              <p key={d.day}>
-                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.day]} ·{" "}
-                {d.items.map((i) => i.name).join(", ")}
-              </p>
-            ))}
+          {Array.from(new Set(a.content.schedule.map((d) => d.day))).sort().map((day) =>
+            a.content.schedule.filter((d) => d.day === day).flatMap((d) => d.items).map((i, index) => (
+              <div className="row" key={day + ":" + index}>
+                <div className="grow"><small>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day]}</small>
+                  <b>{i.name}</b>
+                  <small>{[i.sets && i.sets + " sets", i.reps && i.reps + " reps", i.minutes && i.minutes + " min"].filter(Boolean).join(" · ")}</small>
+                </div>
+                <button className="textbtn" onClick={() => act(() => api("/today", "POST", {
+                  ...i, assignment: a._id, plannerDay: day, index,
+                }), "Added to Today.")}>Add to Today</button>
+              </div>
+            ))
+          )}
+          {a.content.kind === "workout" && !a.content.schedule.some((d) =>
+            d.day === new Date(m.day + "T12:00Z").getUTCDay() && d.items.length > 0
+          ) && <p>No assigned workout scheduled for today.</p>}
           <p>{a.content.notes}</p>
           {a.content.kind === "workout" && (
             <button
@@ -273,6 +281,11 @@ export function AssignedPlans({ m, act }: { m: Me; act: Action }) {
       ))}
       {!rows.length && <p>No effective gym assignments.</p>}
       <h2 className="foot">My plans</h2>
+      <p>
+        {!m.session.source || m.session.source === "personal"
+          ? "Current Today source · Personal plan"
+          : "Personal weekly schedule"}
+      </p>
       <button
         className="secondary"
         onClick={() =>

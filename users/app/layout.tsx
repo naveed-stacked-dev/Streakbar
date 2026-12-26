@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./shared/theme.css";
+import "./member.css";
 export const metadata: Metadata = {
   title: "Streakbar | Member space",
   description: "Training, membership and attendance at Streakbar.",

@@ -79,6 +79,8 @@ export type Visit = {
   member?: string;
 };
 export type Item = {
+  origin?: string;
+  entryKey?: string;
   id?: string;
   name: string;
   sets?: number;
@@ -87,6 +89,7 @@ export type Item = {
   done?: boolean;
 };
 export type Diet = {
+  gym?: string;
   _id: string;
   user: string;
   effective: string;
@@ -94,7 +97,12 @@ export type Diet = {
   meals: { name: string; portion: string }[];
   notes: string;
 };
-export type Session = { source?: string; date: string; items: Item[] };
+export type Session = {
+  sourceLabel?: string;
+  source?: string;
+  date: string;
+  items: Item[];
+};
 export type Me = {
   invites: { id: string; name: string; role: string }[];
   user: Person;

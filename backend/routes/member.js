@@ -70,6 +70,15 @@ router.get(
         date: session.date,
         items: session.items,
         source: session.source,
+        sourceLabel:
+          session.source && session.source !== "personal"
+            ? await require("../services/assignments")
+                .eligible(user)
+                .then((list) => {
+                  const a = list.find((x) => x._id === session.source);
+                  return a && a.gymName + " · " + a.content.name;
+                })
+            : "Personal plan",
       },
       history: history.map((d) => ({
         date: d.date,
@@ -199,14 +208,46 @@ router.post(
   wrap(async (req, res) => {
     const b = item.parse(req.body),
       day = localDate(new Date(), req.user.zone);
-    await activeToday(req.user.id, day);
-    res.json(
-      await Day.findOneAndUpdate(
-        { user: req.user.id, date: day },
-        { $push: { items: { ...b, id: crypto.randomUUID(), done: false } } },
-        { new: true },
-      ),
-    );
+    const session = await activeToday(req.user.id, day);
+    let entry = {
+      ...b,
+      id: crypto.randomUUID(),
+      done: false,
+      origin: "custom",
+    };
+    if (req.body.assignment !== undefined) {
+      const { eligible } = require("../services/assignments");
+      const weekday = z.number().int().min(0).max(6).parse(req.body.plannerDay);
+      const index = z.number().int().nonnegative().parse(req.body.index);
+      const assignment = (await eligible(req.user.id)).find(
+        (a) => a._id === req.body.assignment && a.content.kind === "workout",
+      );
+      if (!assignment) fail(403, "An active assignment is required.");
+      const row = assignment.content.schedule.filter((d) => d.day === weekday)
+        .flatMap((d) => d.items)[index];
+      if (!row) fail(404, "Assigned exercise unavailable.");
+      entry = { ...row, id: crypto.randomUUID(), done: false, origin: "plan",
+        entryKey: assignment._id + ":" + weekday + ":" + index };
+    } else if (req.body.plannerDay !== undefined) {
+      const weekday = z.number().int().min(0).max(6).parse(req.body.plannerDay);
+      const week = await Week.findOne({ user: req.user.id, day: weekday });
+      const row = week?.items.find((i) => i.id === b.id);
+      if (!row) fail(404, "Plan row changed. Refresh Plans.");
+      entry = {
+        ...row.toObject(),
+        id: crypto.randomUUID(),
+        entryKey: "personal:" + weekday + ":" + row.id,
+        origin: "plan",
+        done: false,
+      };
+    }
+    const query = { _id: session.id, source: session.source || null };
+    if (entry.entryKey) query["items.entryKey"] = { $ne: entry.entryKey };
+    await Day.updateOne(query, { $push: { items: entry } });
+    const saved = await Day.findById(session.id);
+    if (!saved?.items.some((i) => i.id === entry.id || (entry.entryKey && i.entryKey === entry.entryKey)))
+      fail(409, "Session changed. Refresh and retry.");
+    res.json(saved);
   }),
 );
 router.put(

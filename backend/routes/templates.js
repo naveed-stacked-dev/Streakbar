@@ -51,20 +51,64 @@ router.put(
       old = day.source || "personal";
 
     const weekday = new Date(date + "T12:00Z").getUTCDay();
-    let items;
-    if (source !== "personal") {
+    const { Week } = require("../models");
+    async function schedule(key) {
+      if (key === "personal") {
+        const week = await Week.findOne({ user, day: weekday });
+        return (week?.items || []).map((x) => ({
+          ...x.toObject(),
+          entryKey: "personal:" + weekday + ":" + x.id,
+        }));
+      }
       const assignment = (await eligible(user)).find(
-        (a) => a._id === source && a.content.kind === "workout",
+        (a) => a._id === key && a.content.kind === "workout",
       );
-      if (!assignment) fail(403, "An active assignment is required.");
-      items = assignment.content.schedule
+      if (!assignment) return null;
+      return assignment.content.schedule
         .filter((d) => d.day === weekday)
         .flatMap((d) => d.items)
-        .map((i) => ({ ...i, id: randomUUID(), done: false }));
+        .map((x, n) => ({ ...x, entryKey: key + ":" + weekday + ":" + n }));
     }
-    if (old === source) return res.json({ ok: true });
-    const banks = { ...(day.banks || {}), [old]: day.items.toObject() };
-    items = banks[source] || items || [];
+    const planned = await schedule(source);
+    if (!planned) fail(403, "An active assignment is required.");
+    const previous = source === old ? planned : (await schedule(old)) || [];
+    function classify(rows, reference) {
+      const used = new Set(rows.map((r) => r.entryKey).filter(Boolean));
+      return rows.map((r) => {
+        if (r.origin) return r;
+        const match = reference.find(
+          (x) =>
+            !used.has(x.entryKey) &&
+            ["name", "sets", "reps", "minutes"].every((k) => x[k] === r[k]),
+        );
+        if (!match) return { ...r, origin: "custom" };
+        used.add(match.entryKey);
+        return { ...r, origin: "plan", entryKey: match.entryKey };
+      });
+    }
+    const current = classify(day.items.toObject(), previous);
+    const banks = {
+      ...(day.banks || {}),
+      [old]: current.filter((i) => i.origin !== "custom"),
+    };
+    const saved = classify(banks[source] || [], planned);
+    const custom = new Map(
+      [...current, ...saved]
+        .filter((i) => i.origin === "custom")
+        .map((i) => [i.id, i]),
+    );
+    const items = [
+      ...planned.map((x) => {
+        const progress = saved.find((i) => i.entryKey === x.entryKey);
+        return {
+          ...x,
+          id: progress?.id || randomUUID(),
+          done: progress?.done || false,
+          origin: "plan",
+        };
+      }),
+      ...custom.values(),
+    ];
     const updated = await Day.updateOne(
       { _id: day.id, updatedAt: day.updatedAt },
       { $set: { banks, source, items } },

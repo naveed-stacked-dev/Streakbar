@@ -89,7 +89,11 @@ export function TodayList({
     <section className="card">
       <div className="cardtop">
         <div>
-          <p className="eyebrow">Training plan</p>
+          <p className="eyebrow">
+            {m.session.source && m.session.source !== "personal"
+              ? m.session.sourceLabel || "Assigned workout"
+              : "Personal plan"}
+          </p>
           <h2>Today’s workout</h2>
         </div>
         <span className="sq">
@@ -126,7 +130,10 @@ export function TodayList({
             </button>
             <div className="grow">
               <b className={i.done ? "done" : ""}>{i.name}</b>
-              <small>{volume(i)}</small>
+              <small>
+                {volume(i)}
+                {i.origin === "custom" ? " · Custom for today" : ""}
+              </small>
             </div>
             <button
               className="iconbtn"
@@ -197,13 +204,19 @@ export function Planner({ m, act }: { m: Me; act: Action }) {
             <Dumbbell size={17} />
             <div className="grow">
               <b>{i.name}</b>
-              <small>{volume(i)}</small>
+              <small>
+                {volume(i)}
+                {i.origin === "custom" ? " · Custom for today" : ""}
+              </small>
             </div>
             <button
               title="Add to Today"
               className="textbtn"
               onClick={() =>
-                act(() => api("/today", "POST", i), "Added to Today.")
+                act(
+                  () => api("/today", "POST", { ...i, plannerDay: day }),
+                  "Added to Today.",
+                )
               }
             >
               Add to Today

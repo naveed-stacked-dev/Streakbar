@@ -14,6 +14,8 @@ const exercise = new Schema(
     id: String,
     name: String,
     sets: Number,
+    origin: String,
+    entryKey: String,
     reps: Number,
     minutes: Number,
     done: Boolean,

@@ -65,6 +65,16 @@ async function run() {
       },
       { upsert: true },
     );
+    await Gym.updateOne(
+      { _id: id, demo: true, "pin.latitude": { $exists: false } },
+      {
+        $set: {
+          pin: index
+            ? { latitude: 17.4157, longitude: 78.4347 }
+            : { latitude: 17.4311, longitude: 78.4094 },
+        },
+      },
+    );
   }
   const user = accounts.member.id,
     gym = "demo-gym-0";

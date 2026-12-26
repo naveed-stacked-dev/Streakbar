@@ -1,11 +1,15 @@
 const { Day, Week } = require("../models");
 const { randomUUID } = require("node:crypto");
 async function today(user, date) {
+  const existing=await Day.findOne({user,date});
+  if(existing)return existing;
   const day = new Date(date + "T12:00:00Z").getUTCDay();
   const plan = await Week.findOne({ user, day });
   const key = { user, date },
     items = (plan?.items || []).map((x) => ({
       ...x.toObject(),
+      entryKey: "personal:" + day + ":" + x.id,
+      origin: "plan",
       id: randomUUID(),
       done: false,
     }));
@@ -29,11 +33,22 @@ async function activeToday(user, date) {
     return session;
   const banks = {
     ...session.banks,
-    [session.source]: session.items.toObject(),
+    [session.source]: session.items
+      .toObject()
+      .filter((i) => i.origin !== "custom"),
   };
   const fallback = await Day.findOneAndUpdate(
     { _id: session.id, updatedAt: session.updatedAt },
-    { $set: { source: "personal", items: banks.personal || [], banks } },
+    {
+      $set: {
+        source: "personal",
+        items: [
+          ...(banks.personal || []),
+          ...session.items.toObject().filter((i) => i.origin === "custom"),
+        ],
+        banks,
+      },
+    },
     { new: true },
   );
   return fallback || activeToday(user, date);
