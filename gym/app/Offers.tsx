@@ -131,7 +131,11 @@ export function OfferEditor({
         />
         <label>
           Unit
-          <select aria-label="Unit" name="unit" defaultValue={plan?.unit || "months"}>
+          <select
+            aria-label="Unit"
+            name="unit"
+            defaultValue={plan?.unit || "months"}
+          >
             <option>days</option>
             <option>weeks</option>
             <option>months</option>

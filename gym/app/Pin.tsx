@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useEffect, useRef, useState } from "react";
 import type { Map as LeafletMap, CircleMarker } from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -7,6 +7,8 @@ export default function Pin({ saved }: { saved?: Point }) {
   const root = useRef<HTMLDivElement>(null),
     map = useRef<LeafletMap | null>(null),
     marker = useRef<CircleMarker | null>(null);
+  const latitude = saved?.latitude,
+    longitude = saved?.longitude;
   const [point, pick] = useState<Point | undefined>(saved),
     [confirmed, confirm] = useState(Boolean(saved)),
     [message, setMessage] = useState("");
@@ -15,8 +17,10 @@ export default function Pin({ saved }: { saved?: Point }) {
     import("leaflet").then((L) => {
       if (!live || !root.current) return;
       const m = L.map(root.current).setView(
-        saved ? [saved.latitude, saved.longitude] : [17.385, 78.4867],
-        saved ? 16 : 11,
+        latitude !== undefined && longitude !== undefined
+          ? [latitude, longitude]
+          : [17.385, 78.4867],
+        latitude !== undefined ? 16 : 11,
       );
       map.current = m;
       L.tileLayer(
@@ -25,7 +29,7 @@ export default function Pin({ saved }: { saved?: Point }) {
         { attribution: "© OpenStreetMap contributors" },
       ).addTo(m);
       marker.current = L.circleMarker(m.getCenter(), { radius: 7 });
-      if (saved) marker.current.addTo(m);
+      if (latitude !== undefined) marker.current.addTo(m);
       m.on("click", (e) => {
         pick({ latitude: e.latlng.lat, longitude: e.latlng.lng });
         confirm(false);
@@ -36,7 +40,7 @@ export default function Pin({ saved }: { saved?: Point }) {
       map.current?.remove();
       map.current = null;
     };
-  }, [saved?.latitude, saved?.longitude]);
+  }, [latitude, longitude]);
   useEffect(() => {
     if (point && map.current)
       marker.current

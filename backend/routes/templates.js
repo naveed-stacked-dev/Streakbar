@@ -35,35 +35,7 @@ const data = z
         : b.schedule.some((d) => d.items.length),
     "Add meals or scheduled exercises",
   );
-async function eligible(user) {
-  const records = await Assignment.find({ user })
-      .sort({ effective: -1, createdAt: -1 })
-      .lean(),
-    gyms = await Gym.find({ _id: { $in: records.map((a) => a.gym) } }),
-    links = await Link.find({ user }),
-    seen = new Set();
-  return records.filter((a) => {
-    const g = gyms.find((g) => g.id === a.gym);
-    if (!g) return false;
-    const d = localDate(new Date(), g.zone),
-      key = g.id + a.content.kind;
-    if (
-      a.effective > d ||
-      seen.has(key) ||
-      !links.some(
-        (l) =>
-          l.gym === g.id &&
-          l.periods.some(
-            (p) => p.state === "accepted" && p.start <= d && d <= p.end,
-          ),
-      )
-    )
-      return false;
-    seen.add(key);
-    a.gymName = g.name;
-    return true;
-  });
-}
+const { eligible } = require("../services/assignments");
 router.use(auth);
 router.get(
   "/mine",
@@ -77,7 +49,7 @@ router.put(
       date = localDate(new Date(), req.user.zone),
       day = await today(user, date),
       old = day.source || "personal";
-    if (old === source) return res.json({ ok: true });
+
     const weekday = new Date(date + "T12:00Z").getUTCDay();
     let items;
     if (source !== "personal") {
@@ -90,6 +62,7 @@ router.put(
         .flatMap((d) => d.items)
         .map((i) => ({ ...i, id: randomUUID(), done: false }));
     }
+    if (old === source) return res.json({ ok: true });
     const banks = { ...(day.banks || {}), [old]: day.items.toObject() };
     items = banks[source] || items || [];
     const updated = await Day.updateOne(
@@ -176,13 +149,24 @@ router.post(
       "content.status": "published",
     });
     if (!t) fail(404, "Choose a published template.");
-    const a = await Assignment.create({
+    const key = {
       gym: req.gym.id,
       user,
       template: t.id,
       effective,
-      content: t.content,
-    });
+      version: t.updatedAt,
+    };
+    let a;
+    try {
+      a = await Assignment.findOneAndUpdate(
+        key,
+        { $setOnInsert: { ...key, content: t.content } },
+        { new: true, upsert: true, setDefaultsOnInsert: true },
+      );
+    } catch (e) {
+      if (e.code !== 11000) throw e;
+      a = await Assignment.findOne(key);
+    }
     await notify(
       user,
       req.gym.id,

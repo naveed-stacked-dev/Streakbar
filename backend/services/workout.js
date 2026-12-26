@@ -10,14 +10,32 @@ async function today(user, date) {
       done: false,
     }));
   try {
-    return await Day.findOneAndUpdate(
+    const session = await Day.findOneAndUpdate(
       key,
       { $setOnInsert: { ...key, items } },
       { upsert: true, new: true },
     );
+    return session;
   } catch (e) {
     if (e.code === 11000) return Day.findOne(key);
     throw e;
   }
 }
-module.exports = { today };
+async function activeToday(user, date) {
+  const session = await today(user, date);
+  if (!session.source || session.source === "personal") return session;
+  const { eligible } = require("./assignments");
+  if ((await eligible(user)).some((a) => a._id === session.source))
+    return session;
+  const banks = {
+    ...session.banks,
+    [session.source]: session.items.toObject(),
+  };
+  const fallback = await Day.findOneAndUpdate(
+    { _id: session.id, updatedAt: session.updatedAt },
+    { $set: { source: "personal", items: banks.personal || [], banks } },
+    { new: true },
+  );
+  return fallback || activeToday(user, date);
+}
+module.exports = { today, activeToday };

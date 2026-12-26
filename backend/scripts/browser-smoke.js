@@ -15,6 +15,8 @@ const {
   Location,
   Note,
   Diet,
+  Template,
+  Assignment,
 } = require("../models");
 const runId = randomUUID().slice(0, 8),
   name = "Browser Club " + runId,
@@ -233,7 +235,7 @@ async function run() {
   await button(t, "Accept invitation");
   await t.getByRole("heading", { name: "Assigned roster" }).waitFor();
   await button(o, "Members");
-  await o.locator("summary").filter({ hasText: ids.member.memberId }).click();
+  await o.locator("summary").filter({ hasText: "Browser member" }).click();
   await o.getByLabel("Trainer", { exact: true }).selectOption(ids.trainer.id);
   await button(o, "Assign trainer");
   await o.getByText("Trainer assigned.", { exact: true }).waitFor();
@@ -259,6 +261,51 @@ async function run() {
   console.log(
     "Staff invitation, trainer assignment, published diet and private draft verified across portals",
   );
+  await button(t, "Templates");
+  await t
+    .locator('select:has(option:text-is("workout"))')
+    .selectOption("workout");
+  await t.getByLabel("Name", { exact: true }).fill("Browser strength");
+  await t.getByLabel("Description", { exact: true }).fill("Test workout");
+  await t.getByLabel("Weight category or range").fill("All");
+  await t
+    .locator('textarea[name="schedule"]')
+    .fill(new Date(day + "T12:00Z").getUTCDay() + " | Test squat | 2 | 8 |");
+  await t.locator('select[name="status"]').selectOption("published");
+  await button(t, "Save template");
+  await t
+    .getByLabel("Edit template")
+    .selectOption({ label: "Browser strength · published" });
+  await t.getByLabel("Effective date").fill(day);
+  await button(t, "Assign template");
+  await t.getByText(/Browser member · Browser strength · /).waitFor();
+  await button(u, "Notifications");
+  await u.getByText("Training plan assigned", { exact: true }).waitFor();
+  await button(u, "Mark all as read");
+  await u
+    .getByRole("button", { name: "Mark as read", exact: true })
+    .first()
+    .waitFor({ state: "detached" });
+  await button(u, "Close");
+  await button(u, "Open navigation");
+  await button(u, "Plans");
+  await button(u, "Use for Today");
+  await u.getByText("Current Today source", { exact: true }).waitFor();
+  await button(u, "Open navigation");
+  await button(u, "Today");
+  await u
+    .getByRole("button", { name: "Complete Test squat", exact: true })
+    .waitFor();
+  const downloadEvent = a.waitForEvent("download");
+  await button(a, "Download Excel workbook");
+  const download = await downloadEvent;
+  const workbook = new (require("exceljs").Workbook)();
+  await workbook.xlsx.readFile(await download.path());
+  assert.ok(workbook.getWorksheet("Profile"));
+  assert.ok(workbook.getWorksheet("memberships").rowCount > 1);
+  console.log(
+    "Reusable workout assignment, Today source, notification reads and admin Excel download verified",
+  );
 }
 run()
   .catch((e) => {
@@ -270,6 +317,11 @@ run()
     if (mongoose.connection.readyState === 1) {
       for (const model of [Link, Visit, Day, Week, Location, Note, Diet])
         await model.deleteMany({ user: { $in: created } });
+      const club = await Gym.findOne({ name, "staff.user": { $in: created } });
+      if (club) {
+        await Template.deleteMany({ gym: club.id });
+        await Assignment.deleteMany({ gym: club.id });
+      }
       await Gym.deleteMany({ name, "staff.user": { $in: created } });
       await require("../models").Notice.deleteMany({
         recipient: { $in: created },

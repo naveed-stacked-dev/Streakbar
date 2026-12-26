@@ -81,7 +81,18 @@ export function Reports({
         <div className="formgrid">
           <Field name="start" label="From" type="date" required={false} />
           <Field name="end" label="Through" type="date" required={false} />
-          <label>Plan<select name="plan"><option value="">All plans</option>{Array.isArray(data.plans)&&data.plans.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label>
+            Plan
+            <select name="plan">
+              <option value="">All plans</option>
+              {Array.isArray(data.plans) &&
+                data.plans.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+            </select>
+          </label>
         </div>
       </Form>
       {error && <p role="alert">{error}</p>}

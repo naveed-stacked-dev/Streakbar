@@ -13,22 +13,14 @@ import {
   Title,
   useAccount,
 } from "./shared/UI";
-import type { Person, Gym, Link, Visit } from "./shared/types";
+import type { Person, Gym } from "./shared/types";
 type Data = { users: Person[]; gyms: Gym[]; active: number; visits: number };
-type Detail = {
-  gym?: Gym;
-  user?: Person;
-  links: Link[];
-  visits?: Visit[];
-  staff?: Gym[];
-};
 export default function Admin() {
   const a = useAccount("admin"),
     [page, set] = useState("Overview"),
     [q, search] = useState(""),
     [status, filter] = useState(""),
     [d, load] = useState<Data | null>(null),
-    [detail, select] = useState<Detail | null>(null),
     [error, err] = useState(""),
     [requestId, create] = useState("");
   const allowed = a.me?.user.admin,
@@ -38,13 +30,6 @@ export default function Admin() {
   useEffect(() => {
     if (allowed) reload().catch((e) => err(e.message));
   }, [allowed, reload]);
-  async function open(type: string, id: string) {
-    try {
-      select(await api<Detail>("/admin/" + type + "/" + id));
-    } catch (e) {
-      err((e as Error).message);
-    }
-  }
   if (!a.ready) return <Loading />;
   if (!a.me)
     return (
@@ -73,7 +58,6 @@ export default function Admin() {
       }}
       groups={[["Platform", ["Overview", "Gyms", "Accounts"]]]}
       logout={() => {
-        select(null);
         load(null);
         a.logout();
       }}
@@ -250,111 +234,6 @@ export default function Admin() {
             </div>
           </section>
         </>
-      )}
-      {detail && allowed && (
-        <Modal
-          title={detail.gym?.name || detail.user?.name || "Details"}
-          close={() => select(null)}
-        >
-          <div className="detail">
-            {detail.gym ? (
-              <>
-                <p>
-                  <button
-                    className="secondary"
-                    onClick={() =>
-                      navigator.clipboard.writeText(detail.gym!._id)
-                    }
-                  >
-                    Copy Gym ID
-                  </button>{" "}
-                  Gym ID {detail.gym._id}
-                  <br />
-                  {detail.gym.address} · {detail.gym.city}
-                </p>
-                <p>
-                  {detail.gym.status} · {detail.visits?.length} recorded gym
-                  visits
-                </p>
-                <div className="inline">
-                  {["approved", "suspended"]
-                    .filter((s) => detail.gym?.status !== s)
-                    .map((status) => (
-                      <button
-                        className="secondary"
-                        key={status}
-                        onClick={async () => {
-                          const id = detail.gym!._id;
-                          await a.act(
-                            async () => {
-                              await api("/admin/gyms/" + id, "PUT", { status });
-                              await reload();
-                              await open("gyms", id);
-                            },
-                            "Listing " + status + ".",
-                          );
-                        }}
-                      >
-                        {status === "approved"
-                          ? "Approve listing"
-                          : "Suspend listing"}
-                      </button>
-                    ))}
-                </div>
-              </>
-            ) : (
-              <>
-                <p>
-                  {detail.user?.email} · {detail.user?.memberId}
-                </p>
-                {detail.staff?.map((g) => (
-                  <p key={g._id}>
-                    {g.name} ·{" "}
-                    {g.staff.find((s) => s.user === detail.user?._id)?.role}
-                  </p>
-                ))}
-              </>
-            )}
-            <h3 className="foot">Subscriptions</h3>
-            {detail.links.flatMap((l) =>
-              l.periods.map((p) => (
-                <p key={p.id}>
-                  {l.name} · {l.gymName} · {p.plan} · {p.status}
-                  <br />
-                  <small>
-                    {p.start} – {p.end}
-                  </small>
-                </p>
-              )),
-            )}
-            {!detail.links.length && <Empty>No subscriptions.</Empty>}
-            <h3 className="foot">Audit history</h3>
-            {[
-              ...(detail.gym?.audit || []),
-              ...detail.links.flatMap((l) => l.audit),
-              ...(detail.visits || []).flatMap((v) => v.audit || []),
-            ]
-              .sort((a, b) => b.at.localeCompare(a.at))
-              .map((e, i) => (
-                <p key={i}>
-                  {e.action}
-                  <br />
-                  <small>
-                    {new Date(e.at).toLocaleString()} ·{" "}
-                    {d?.users.find((u) => u._id === e.actor)?.name || e.actor}
-                  </small>
-                </p>
-              ))}
-            {detail.visits
-              ?.filter((v) => v.reason)
-              .map((v) => (
-                <p key={v._id}>
-                  Manual visit · {v.date} · {v.reason} ·{" "}
-                  {d?.users.find((u) => u._id === v.actor)?.name || v.actor}
-                </p>
-              ))}
-          </div>
-        </Modal>
       )}
       {error && <p className="error">{error}</p>}
       {a.notice}

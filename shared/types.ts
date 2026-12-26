@@ -1,5 +1,5 @@
 export type Person = {
-  audit?:Audit[];
+  audit?: Audit[];
   _id: string;
   name: string;
   email: string;
@@ -94,7 +94,7 @@ export type Diet = {
   meals: { name: string; portion: string }[];
   notes: string;
 };
-export type Session = { source?:string;date: string; items: Item[] };
+export type Session = { source?: string; date: string; items: Item[] };
 export type Me = {
   invites: { id: string; name: string; role: string }[];
   user: Person;

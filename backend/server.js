@@ -10,6 +10,16 @@ async function start() {
     process.env.MONGO_URI || "mongodb://127.0.0.1:27017/streakbar",
   );
   await Promise.all(Object.values(require("./models")).map((m) => m.init()));
+  const { scheduleExpiries } = require("./services/notices");
+  async function refreshExpiries() {
+    try {
+      await scheduleExpiries();
+    } catch (e) {
+      console.error("Unable to create expiry reminders:", e.message);
+    }
+    setTimeout(refreshExpiries, 60 * 60 * 1000).unref();
+  }
+  void refreshExpiries();
   app.listen(Number(process.env.PORT) || 5000, () =>
     console.log("Streakbar API ready"),
   );

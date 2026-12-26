@@ -131,7 +131,17 @@ async function report(g, query, analytics) {
   const result = {
     start,
     end,
-    plans:g.offers.filter(p=>!query.plan||p.id===query.plan).map(p=>({id:p.id,name:p.name,price:p.price,currency:p.currency,duration:p.duration,unit:p.unit,status:p.archived?"archived":"active"})),
+    plans: g.offers
+      .filter((p) => !query.plan || p.id === query.plan)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        currency: p.currency,
+        duration: p.duration,
+        unit: p.unit,
+        status: p.archived ? "archived" : "active",
+      })),
     roster: links
       .filter(
         (l) => !query.plan || l.periods.some((p) => p.planId === query.plan),
@@ -176,7 +186,12 @@ async function report(g, query, analytics) {
         date: v.date,
         member: links.find((l) => l.user === v.user)?.name,
       }));
-    result.dailyVisits=Object.entries(result.attendance.reduce((counts,v)=>(counts[v.date]=(counts[v.date]||0)+1,counts),{})).map(([date,visits])=>({date,visits}));
+    result.dailyVisits = Object.entries(
+      result.attendance.reduce(
+        (counts, v) => ((counts[v.date] = (counts[v.date] || 0) + 1), counts),
+        {},
+      ),
+    ).map(([date, visits]) => ({ date, visits }));
     const groups = new Map();
     for (const p of periods.filter((p) => p.state === "accepted")) {
       const key = JSON.stringify([p.planId || p.plan, p.currency]);
@@ -216,14 +231,22 @@ async function workbook(res, name, sheets) {
       const cells = {};
       for (const k of keys) {
         const v = row[k];
-        if(["date","start","end"].includes(k)&&typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)){cells[k]=new Date(v+"T00:00:00Z");continue}
+        if (
+          ["date", "start", "end"].includes(k) &&
+          typeof v === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(v)
+        ) {
+          cells[k] = new Date(v + "T00:00:00Z");
+          continue;
+        }
         cells[k] = typeof v === "number" ? v : v == null ? "" : String(v);
       }
       sheet.addRow(cells);
     }
     for (const k of ["price", "configuredAmount"])
       if (keys.includes(k)) sheet.getColumn(k).numFmt = "#,##0.00";
-    for(const k of ["date","start","end"])if(keys.includes(k))sheet.getColumn(k).numFmt="yyyy-mm-dd";
+    for (const k of ["date", "start", "end"])
+      if (keys.includes(k)) sheet.getColumn(k).numFmt = "yyyy-mm-dd";
     sheet.getRow(1).font = { bold: true };
   }
   res.attachment(name + ".xlsx");

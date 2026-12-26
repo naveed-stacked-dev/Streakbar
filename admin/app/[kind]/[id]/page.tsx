@@ -1,4 +1,5 @@
 ﻿"use client";
+import NextLink from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "../../shared/api";
@@ -29,7 +30,7 @@ export default function Detail() {
   if (!allowed) return <p>Platform administrator access required.</p>;
   return (
     <main className="content">
-      <a href="/">Back to administration</a>
+      <NextLink href="/">Back to administration</NextLink>
       <h1>{data?.gym?.name || data?.user?.name || "Details"}</h1>
       {error && <p role="alert">{error}</p>}
       {data?.gym && (
@@ -43,7 +44,14 @@ export default function Detail() {
           >
             Copy Gym ID {id}
           </button>
-          <p>{data.gym.locality} · {data.gym.hours} · {data.gym.contact}</p><p>{data.gym.amenities.join(" · ")}</p><p>{data.gym.staff.length} staff · {new Set(data.gym.staff.map(s=>s.role)).size} assigned roles</p>
+          <p>
+            {data.gym.locality} · {data.gym.hours} · {data.gym.contact}
+          </p>
+          <p>{data.gym.amenities.join(" · ")}</p>
+          <p>
+            {data.gym.staff.length} staff ·{" "}
+            {new Set(data.gym.staff.map((s) => s.role)).size} assigned roles
+          </p>
           {data.owners?.map((o) => (
             <p key={o._id}>
               Owner {o.name} · {o.email} · Registered
@@ -112,7 +120,11 @@ export default function Detail() {
           ))}
         </section>
       ))}
-      {data?.user?.audit?.map((e,i)=><p key={i}>{e.at} · {e.action}</p>)}
+      {data?.user?.audit?.map((e, i) => (
+        <p key={i}>
+          {e.at} · {e.action}
+        </p>
+      ))}
       {data?.gym?.audit.map((e, i) => (
         <p key={i}>
           {e.at} · {e.action}
@@ -121,3 +133,4 @@ export default function Detail() {
     </main>
   );
 }
+

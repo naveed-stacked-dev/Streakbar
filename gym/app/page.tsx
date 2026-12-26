@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ClipboardList, QrCode } from "lucide-react";
 import { EnrollmentFields, OfferEditor } from "./Offers";
@@ -30,6 +30,12 @@ import type {
   Period,
 } from "./shared/types";
 type Dashboard = {
+  assignments: {
+    user: string;
+    name: string;
+    kind: string;
+    effective: string;
+  }[];
   invites: Staff[];
   gym: Gym;
   rows: Link[];
@@ -700,7 +706,7 @@ function Workspace({
               </label>
               {data.rows
                 .filter((r) =>
-                  (r.name + r.memberId)
+                  (r.name + r.memberId + (r.gymMemberId || ""))
                     .toLowerCase()
                     .includes(query.toLowerCase()),
                 )
@@ -709,6 +715,19 @@ function Workspace({
                     <summary>
                       {r.name} · {r.gymMemberId || r.memberId}
                     </summary>
+                    {["diet", "workout"].map((kind) => {
+                      const assigned = data.assignments?.find(
+                        (a) => a.user === r.user && a.kind === kind,
+                      );
+                      return (
+                        assigned && (
+                          <p key={kind}>
+                            Assigned {kind}: {assigned.name} ·{" "}
+                            {assigned.effective}
+                          </p>
+                        )
+                      );
+                    })}
                     {r.periods.map((p) => (
                       <div className="row" key={p.id}>
                         <div className="grow">

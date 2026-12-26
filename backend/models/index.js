@@ -177,13 +177,23 @@ const Template = model("Template", {
   gym: String,
   content: Schema.Types.Mixed,
 });
-const Assignment = model("Assignment", {
-  gym: String,
-  user: String,
-  template: String,
-  effective: String,
-  content: Schema.Types.Mixed,
-});
+const Assignment = model(
+  "Assignment",
+  {
+    gym: String,
+    user: String,
+    template: String,
+    effective: String,
+    version: Date,
+    content: Schema.Types.Mixed,
+  },
+  [
+    [
+      { gym: 1, user: 1, template: 1, effective: 1, version: 1 },
+      { unique: true, partialFilterExpression: { version: { $type: "date" } } },
+    ],
+  ],
+);
 module.exports = {
   Template,
   Assignment,

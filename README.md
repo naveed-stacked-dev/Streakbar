@@ -118,4 +118,4 @@ Configure priced membership offers in Listing before enrolling or renewing. Name
 
 Custom roles are gym-specific. Grant roster and export together for a roster workbook and add analytics to include visits and plan totals. Trainers retain assignment restrictions. Admin gym creation links an existing registered owner. That owner can open setup using the Gym ID. Published template assignments retain their own version and Today preserves a separate checklist per selected source.
 
-Notification expiry uses a UTC calendar month with month-end clamping. MongoDB removes expired documents asynchronously through the TTL index. Reads exclude expired documents immediately. Upcoming expiry reminders are materialized when an authorized recipient checks notifications within seven days of the end date.
+Notification expiry uses a UTC calendar month with month-end clamping. MongoDB removes expired documents asynchronously through the TTL index. Reads exclude expired documents immediately. The API creates upcoming expiry reminders at startup and hourly. It also refreshes reminders when an authorized recipient checks notifications within seven days of the end date.

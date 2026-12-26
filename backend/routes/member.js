@@ -14,7 +14,7 @@ const { wrap, auth, fail, limit } = require("../middleware/auth");
 const { z, str, date, zone, item } = require("../validation");
 const { decide, records, checkin } = require("../controllers/membership");
 const { localDate, streak } = require("../services/time");
-const { today } = require("../services/workout");
+const { activeToday } = require("../services/workout");
 const cache = require("../services/cache");
 router.use(auth);
 router.get(
@@ -39,7 +39,7 @@ router.get(
       Visit.find({ user }).sort({ at: -1 }),
       Note.find({ user }),
       Week.find({ user }),
-      today(user, day),
+      activeToday(user, day),
       Day.find({ user, date: { $lt: day } }).sort({ date: -1 }),
       Diet.find({ user, published: true }).sort({
         effective: -1,
@@ -66,8 +66,20 @@ router.get(
       visits,
       notes,
       week,
-      session:{date:session.date,items:session.items,source:session.source},
-      history:history.map(d=>({date:d.date,items:d.items})),
+      session: {
+        date: session.date,
+        items: session.items,
+        source: session.source,
+      },
+      history: history.map((d) => ({
+        date: d.date,
+        items: [
+          ...d.items,
+          ...Object.entries(d.banks || {})
+            .filter(([source]) => source !== (d.source || "personal"))
+            .flatMap(([, items]) => items.filter((i) => i.done)),
+        ],
+      })),
       diets: diets.filter((d) =>
         links.some(
           (l) =>
@@ -187,7 +199,7 @@ router.post(
   wrap(async (req, res) => {
     const b = item.parse(req.body),
       day = localDate(new Date(), req.user.zone);
-    await today(req.user.id, day);
+    await activeToday(req.user.id, day);
     res.json(
       await Day.findOneAndUpdate(
         { user: req.user.id, date: day },
@@ -201,10 +213,13 @@ router.put(
   "/today/:id",
   wrap(async (req, res) => {
     const done = z.boolean().parse(req.body.done);
+    const date = localDate(new Date(), req.user.zone);
+    const session = await activeToday(req.user.id, date);
     const s = await Day.findOneAndUpdate(
       {
         user: req.user.id,
-        date: localDate(new Date(), req.user.zone),
+        date,
+        source: session.source || null,
         "items.id": req.params.id,
       },
       { $set: { "items.$.done": done } },
@@ -217,8 +232,10 @@ router.put(
 router.delete(
   "/today/:id",
   wrap(async (req, res) => {
+    const date = localDate(new Date(), req.user.zone);
+    const current = await activeToday(req.user.id, date);
     const session = await Day.findOneAndUpdate(
-      { user: req.user.id, date: localDate(new Date(), req.user.zone) },
+      { user: req.user.id, date, source: current.source || null },
       { $pull: { items: { id: req.params.id } } },
       { new: true },
     );

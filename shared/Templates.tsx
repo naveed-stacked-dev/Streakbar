@@ -264,7 +264,9 @@ export function AssignedPlans({ m, act }: { m: Me; act: Action }) {
                 )
               }
             >
-              {m.session.source===a._id?"Current Today source":"Use for Today"}
+              {m.session.source === a._id
+                ? "Current Today source"
+                : "Use for Today"}
             </button>
           )}
         </section>

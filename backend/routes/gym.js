@@ -7,7 +7,7 @@ const {
   workbook,
 } = require("../services/reporting");
 const crypto = require("node:crypto");
-const { User, Gym, Link, Diet, Visit } = require("../models");
+const { User, Gym, Link, Diet, Visit, Assignment } = require("../models");
 const { auth, wrap, staff, fail, limit } = require("../middleware/auth");
 const { z, str, date, email, profile } = require("../validation");
 const {
@@ -89,6 +89,17 @@ router.get(
         email: staffUsers.find((u) => u.id === s.user)?.email,
       })),
       ...(await metrics(req.gym, start, end)),
+      assignments: (
+        await Assignment.find({
+          gym: req.gym.id,
+          effective: { $lte: day },
+        }).sort({ effective: -1, createdAt: -1 })
+      ).map((a) => ({
+        user: a.user,
+        name: a.content.name,
+        kind: a.content.kind,
+        effective: a.effective,
+      })),
     });
   }),
 );
@@ -284,8 +295,7 @@ router.post(
         details: z.string().max(500).default(""),
       })
       .parse(req.body);
-    await enroll(req.gym, req.user.id, b);
-    res.json({ ok: true });
+    res.json(await enroll(req.gym, req.user.id, b));
   }),
 );
 router.post(

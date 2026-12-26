@@ -51,50 +51,109 @@ async function notify(
 async function deskNotice(g, key, title, message, destination, type) {
   await Promise.all(
     g.staff
-      .filter((s) => ["owner", "receptionist"].includes(s.role))
+      .filter((s) => canSeeMembershipNotices(g, s.user))
       .map((s) =>
-        notify(s.user, g.id, "gym", key, title, message, destination, type),
-      ),
-  );
-}
-async function reminders(user, g) {
-  const links = await Link.find(g ? { gym: g.id } : { user });
-  for (const l of links) {
-    const gym = g || (await Gym.findById(l.gym));
-    if (!gym) continue;
-    const day = localDate(new Date(), gym.zone);
-    for (const p of l.periods.filter(
-      (p) =>
-        p.state === "accepted" &&
-        p.start <= day &&
-        p.end >= day &&
-        p.end <= offset(day, 7),
-    )) {
-      const key = "expiry-" + p.id,
-        msg = gym.name + " � " + p.plan + " ends " + p.end;
-      if (g)
-        await notify(
-          user,
+        notify(
+          s.user,
           g.id,
           "gym",
           key,
-          "Upcoming expiry",
-          msg,
-          "Members",
-          "expiry",
-        );
+          title,
+          message,
+          ["owner", "receptionist"].includes(s.role) ? destination : "Reports",
+          type,
+        ),
+      ),
+  );
+}
+function canSeeMembershipNotices(g, user) {
+  return require("./reporting").rights(g, user).includes("roster");
+}
+function expiring(link, gym, at = new Date()) {
+  const day = localDate(at, gym.zone);
+  return link.periods.filter(
+    (p) =>
+      p.state === "accepted" &&
+      p.start <= day &&
+      p.end >= day &&
+      p.end <= offset(day, 7),
+  );
+}
+function expiryMessage(gym, period) {
+  return gym.name + " · " + period.plan + " ends " + period.end;
+}
+function memberExpiry(user, gym, period) {
+  return notify(
+    user,
+    gym.id,
+    "user",
+    "expiry-" + period.id,
+    "Upcoming expiry",
+    expiryMessage(gym, period),
+    "My gym",
+    "expiry",
+  );
+}
+async function reminders(user, gym) {
+  for await (const link of Link.find(
+    gym ? { gym: gym.id } : { user },
+  ).cursor()) {
+    const place = gym || (await Gym.findById(link.gym));
+    if (!place) continue;
+    for (const p of expiring(link, place)) {
+      if (!gym) await memberExpiry(user, place, p);
       else
         await notify(
           user,
-          gym.id,
-          "user",
-          key,
+          place.id,
+          "gym",
+          "expiry-" + p.id,
           "Upcoming expiry",
-          msg,
-          "My gym",
+          expiryMessage(place, p),
+          ["owner", "receptionist"].includes(
+            place.staff.find((s) => s.user === user)?.role,
+          )
+            ? "Members"
+            : "Reports",
           "expiry",
         );
     }
   }
 }
-module.exports = { notify, deskNotice, expiry, reminders };
+async function scheduleExpiries() {
+  const at = new Date(),
+    utc = localDate(at, "UTC"),
+    gyms = new Map();
+  const query = {
+    periods: {
+      $elemMatch: {
+        state: "accepted",
+        end: { $gte: offset(utc, -1), $lte: offset(utc, 8) },
+      },
+    },
+  };
+  for await (const link of Link.find(query).cursor()) {
+    if (!gyms.has(link.gym)) gyms.set(link.gym, await Gym.findById(link.gym));
+    const gym = gyms.get(link.gym);
+    if (!gym) continue;
+    for (const p of expiring(link, gym, at)) {
+      await memberExpiry(link.user, gym, p);
+      await deskNotice(
+        gym,
+        "expiry-" + p.id,
+        "Upcoming expiry",
+        expiryMessage(gym, p),
+        "Members",
+        "expiry",
+      );
+    }
+  }
+}
+module.exports = {
+  canSeeMembershipNotices,
+  notify,
+  deskNotice,
+  expiry,
+  reminders,
+  scheduleExpiries,
+};

@@ -1,7 +1,7 @@
 const router = require("express").Router(),
   { Gym, Notice } = require("../models"),
   { wrap, auth, fail } = require("../middleware/auth"),
-  { reminders } = require("../services/notices");
+  { reminders, canSeeMembershipNotices } = require("../services/notices");
 router.use(
   auth,
   wrap(async (req, res, next) => {
@@ -11,13 +11,13 @@ router.use(
       gym = await Gym.findOne({ _id: id, "staff.user": req.user.id });
       if (!gym) fail(403, "Gym access required.");
     }
-    const role = gym?.staff.find((s) => s.user === req.user.id)?.role;
+
     req.scope = {
       recipient: req.user.id,
       scope: gym ? "gym" : "user",
       expires: { $gt: new Date() },
       ...(gym ? { gym: gym.id } : {}),
-      ...(gym && !["owner", "receptionist"].includes(role)
+      ...(gym && !canSeeMembershipNotices(gym, req.user.id)
         ? { type: "role" }
         : {}),
     };
@@ -28,12 +28,7 @@ router.use(
 router.get(
   "/",
   wrap(async (req, res) => {
-    if (
-      !req.target ||
-      ["owner", "receptionist"].includes(
-        req.target.staff.find((s) => s.user === req.user.id)?.role,
-      )
-    )
+    if (!req.target || canSeeMembershipNotices(req.target, req.user.id))
       await reminders(req.user.id, req.target);
     res.json(await Notice.find(req.scope).sort({ createdAt: -1 }));
   }),
