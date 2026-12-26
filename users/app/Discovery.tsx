@@ -1,12 +1,17 @@
 ﻿"use client";
 import { useEffect, useRef, useState } from "react";
+import { LocateFixed } from "lucide-react";
 import type { Map as LeafletMap, LayerGroup } from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { mapLocation } from "./shared/mapLocation";
+import { gymMarkerOptions } from "./shared/gymMarker";
 import type { Gym } from "./shared/types";
 export default function Discovery({
   gyms,
   open,
+  profile = false,
 }: {
+  profile?: boolean;
   gyms: Gym[];
   open: (g: Gym) => void;
 }) {
@@ -18,6 +23,66 @@ export default function Discovery({
     [ready, setReady] = useState(false),
     [retry, attempt] = useState(0),
     [error, err] = useState("");
+  const [gps, locate] = useState<{
+      latitude: number;
+      longitude: number;
+    }>(),
+    [locationMessage, message] = useState("");
+  const recenter = useRef(false);
+  const [finding, setFinding] = useState(false);
+  async function currentLocation() {
+    setFinding(true);
+    try {
+      const coords = await mapLocation(true);
+      recenter.current = true;
+      locate({ latitude: coords.latitude, longitude: coords.longitude });
+      select("");
+      message("");
+    } catch (error) {
+      message((error as Error).message);
+    } finally {
+      setFinding(false);
+    }
+  }
+  const [seed] = useState(() => Math.random().toString(36));
+  // Keep the random order stable across selections and filter changes.
+  function rank(key: string) {
+    let hash = 0;
+    for (const ch of key + seed)
+      hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+    return hash >>> 0;
+  }
+  useEffect(() => {
+    if (profile) return;
+    let live = true;
+    mapLocation().then(
+      (coords) => {
+        if (live) locate((current) => current ?? coords);
+      },
+      (error: Error) => {
+        if (live) message(error.message);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [profile]);
+  function distance(g: Gym) {
+    if (
+      !gps ||
+      !g.pin ||
+      !Number.isFinite(g.pin.latitude) ||
+      !Number.isFinite(g.pin.longitude)
+    )
+      return Infinity;
+    const rad = (v: number) => (v * Math.PI) / 180;
+    const a =
+      Math.sin(rad(g.pin.latitude - gps.latitude) / 2) ** 2 +
+      Math.cos(rad(gps.latitude)) *
+        Math.cos(rad(g.pin.latitude)) *
+        Math.sin(rad(g.pin.longitude - gps.longitude) / 2) ** 2;
+    return 12742 * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
   const chosen = gyms.find((g) => g._id === id),
     pins = gyms.filter(
       (g) =>
@@ -27,15 +92,25 @@ export default function Discovery({
         Math.abs(g.pin.latitude) <= 90 &&
         Math.abs(g.pin.longitude) <= 180,
     );
+  const nearest = gps
+    ? [...pins].sort((a, b) => distance(a) - distance(b)).slice(0, 10)
+    : [];
+  const others = gyms
+    .filter((g) => !nearest.includes(g))
+    .map((g) => ({ gym: g, order: rank(g._id) }))
+    .sort((a, b) => a.order - b.order);
+  const ordered = [...nearest, ...others.map((r) => r.gym)];
   const signature = JSON.stringify(
     pins.map((g) => [g._id, g.name, g.pin!.latitude, g.pin!.longitude]),
   );
   useEffect(() => {
     if (!ready || !root.current) return;
     const highlight = () => {
-      root.current?.querySelectorAll<HTMLElement>(".gymMarker").forEach((pin) => {
-        pin.classList.toggle("activeGym", pin.dataset.gym === id);
-      });
+      root.current
+        ?.querySelectorAll<HTMLElement>(".gymMarker")
+        .forEach((pin) => {
+          pin.classList.toggle("activeGym", pin.dataset.gym === id);
+        });
     };
     highlight();
     const observer = new MutationObserver(highlight);
@@ -78,6 +153,26 @@ export default function Discovery({
       group.clearLayers();
       m.invalidateSize();
       const bounds = L.latLngBounds([]);
+      function addLocation(
+        point: NonNullable<typeof gps>,
+        label: string,
+        className: string,
+      ) {
+        const coords: [number, number] = [point.latitude, point.longitude];
+        bounds.extend(coords);
+        const dot = L.marker(coords, {
+          title: label,
+          alt: label,
+          zIndexOffset: 1000,
+          icon: L.divIcon({ className, iconSize: [18, 18] }),
+        }).addTo(group);
+        dot.bindTooltip(label, {
+          permanent: true,
+          direction: "bottom",
+          offset: [0, 10],
+        });
+      }
+      if (gps) addLocation(gps, "You are here", "currentPosition");
       for (const [key, name, lat, lon] of JSON.parse(signature) as [
         string,
         string,
@@ -85,70 +180,115 @@ export default function Discovery({
         number,
       ][]) {
         bounds.extend([lat, lon]);
+        const pin = document.createElement("div");
+        pin.className = "pinFace";
+        pin.innerHTML = gymMarkerOptions.html;
+        const label = document.createElement("span");
+        label.className = "pinName";
+        label.textContent = name;
+        pin.append(label);
         const marker = L.marker([lat, lon], {
           title: name,
           alt: name,
           icon: L.divIcon({
-            className: "gymMarker",
-            html: "<span>●</span>",
-            iconSize: [28, 28],
+            className: "gymMarker namedGym",
+            html: pin,
+            iconSize: [46, 46],
+            iconAnchor: [23, 53],
           }),
         }).addTo(group);
         const element = marker.getElement();
-        if (element) element.dataset.gym = key;
+        if (element) {
+          element.dataset.gym = key;
+          element.setAttribute("aria-label", name);
+        }
         marker.on("click", () => select(key));
       }
-      if (bounds.isValid())
-        m.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+      if (recenter.current && gps) {
+        recenter.current = false;
+        m.setView([gps.latitude, gps.longitude], 15, { animate: false });
+      } else if (bounds.isValid())
+        m.fitBounds(bounds, { padding: [72, 64], maxZoom: 15 });
     });
     return () => {
       live = false;
     };
-  }, [signature, view, ready]);
+  }, [signature, view, ready, gps]);
   return (
     <>
-      <div className="mapSwitch" aria-label="Discovery view">
-        {["List", "Map"].map((v) => (
-          <button key={v} aria-pressed={v === view} onClick={() => setView(v)}>
-            {v}
-          </button>
-        ))}
-      </div>
-      <div className={"discoveryLayout mode" + view}>
-        <div className="discoveryList">
-          {gyms.map((g) => (
-            <article
-              className={
-                "clubResult " + (chosen?._id === g._id ? "selected" : "")
-              }
-              key={g._id}
+      {locationMessage && <p role="status">{locationMessage}</p>}
+      {!profile && (
+        <div className="mapSwitch" aria-label="Discovery view">
+          {["List", "Map"].map((v) => (
+            <button
+              key={v}
+              aria-pressed={v === view}
+              onClick={() => setView(v)}
             >
-              <img alt="" src={g.photos[0] || "/photos/club.jpg"} />
-              <div>
-                <button
-                  aria-pressed={id === g._id}
-                  onClick={() => {
-                    select(g._id);
-                    if (g.pin) {
-                      setView("Map");
-                      map.current?.panTo([g.pin.latitude, g.pin.longitude]);
-                    }
-                  }}
-                >
-                  {g.name}
-                </button>
-                <small>
-                  {g.locality} · {g.city}
-                </small>
-                <button className="textbtn" onClick={() => open(g)}>
-                  Gym details ↗
-                </button>
-              </div>
-            </article>
+              {v}
+            </button>
           ))}
         </div>
+      )}
+      <div className={profile ? "modeMap" : "discoveryLayout mode" + view}>
+        {!profile && (
+          <div className="discoveryList">
+            {ordered.map((g, index) => (
+              <div key={g._id}>
+                {index === 0 && (
+                  <h3>{nearest.length ? "Nearest to you" : "All gyms"}</h3>
+                )}
+                {index === nearest.length && index > 0 && <h3>More gyms</h3>}
+                <article
+                  className={
+                    "clubResult " + (chosen?._id === g._id ? "selected" : "")
+                  }
+                >
+                  <img
+                    alt=""
+                    src={g.bannerUrl || g.photos[0] || "/photos/club.jpg"}
+                  />
+                  <div>
+                    <button
+                      aria-pressed={id === g._id}
+                      onClick={() => {
+                        select(g._id);
+                        if (g.pin && pins.includes(g)) {
+                          setView("Map");
+                          map.current?.panTo([g.pin.latitude, g.pin.longitude]);
+                        }
+                      }}
+                    >
+                      {g.name}
+                    </button>
+                    <small>
+                      {g.locality} · {g.city}{" "}
+                      {Number.isFinite(distance(g)) &&
+                        " · " + distance(g).toFixed(1) + " km"}
+                    </small>
+                    <button className="textbtn" onClick={() => open(g)}>
+                      Gym details ↗
+                    </button>
+                  </div>
+                </article>
+              </div>
+            ))}
+          </div>
+        )}
         <section className="mapPanel">
-          <div ref={root} className="mapCanvas" aria-label="Gym locations" />
+          <div className="mapViewport">
+            <div ref={root} className="mapCanvas" aria-label="Gym locations" />
+            {!profile && (
+              <button
+                className="secondary centerMap"
+                disabled={!ready || finding}
+                onClick={currentLocation}
+              >
+                <LocateFixed size={17} />
+                {finding ? "Locating…" : "Current location"}
+              </button>
+            )}
+          </div>
           {!pins.length && <p>No saved locations for these results.</p>}
           {error && (
             <p role="status">
@@ -156,7 +296,7 @@ export default function Discovery({
               <button onClick={() => attempt((n) => n + 1)}>Retry map</button>
             </p>
           )}
-          {chosen && (
+          {chosen && !profile && (
             <div className="mapPreview">
               <strong>{chosen.name}</strong>
               <p>{chosen.address}</p>

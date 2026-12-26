@@ -58,10 +58,19 @@ async function page(port, mobile = false) {
   await p.goto("http://localhost:" + port);
   return p;
 }
-async function login(p, email, pass = password) {
+async function login(p, email, pass = password, retry = true) {
   await p.getByLabel("Email", { exact: true }).fill(email);
   await p.getByLabel("Password", { exact: true }).fill(pass);
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
+  await p.locator(".shell, .auth [role=alert]").first().waitFor();
+  if (await p.locator(".auth [role=alert]").isVisible()) {
+    const message = await p.locator(".auth [role=alert]").innerText();
+    if (retry && message.includes("Unable to reach the API")) {
+      await p.reload();
+      return login(p, email, pass, false);
+    }
+    throw new Error(message);
+  }
 }
 const button = (p, name) =>
   p.getByRole("button", { name, exact: true }).first().click();
@@ -90,7 +99,7 @@ async function cameraScan(u, image) {
     };
   }, image);
   await button(u, "Scan QR");
-  await u.getByText("QR detected. Confirm your visit.").waitFor();
+  await u.getByText("Confirm your visit at this location.").waitFor();
 }
 async function run() {
   if (process.env.NODE_ENV === "production")
@@ -108,7 +117,9 @@ async function run() {
   const demo = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
   });
+  await demo.addInitScript(() => sessionStorage.setItem("signed-out", "1"));
   await demo.goto("http://localhost:3000");
+  await login(demo, "member@streakbar.test", "StreakbarDemo1!");
   await demo.getByRole("heading", { name: "Visit calendar" }).waitFor();
   const folder = path.resolve(__dirname, "../../.runtime");
   fs.mkdirSync(folder, { recursive: true });
@@ -144,7 +155,7 @@ async function run() {
   await button(a, "Approve listing");
   await a.getByRole("button", { name: "Copy Gym ID", exact: false }).waitFor();
   console.log("Admin approved new owner listing");
-  await button(o, "Listing");
+  await button(o, "Membership Plans");
   await o.getByLabel("Plan name", { exact: true }).fill("Day access");
   await o.getByLabel("Price", { exact: true }).fill("99");
   await o.getByLabel("Unit", { exact: true }).selectOption("days");
@@ -164,6 +175,10 @@ async function run() {
     day: "2-digit",
   }).format(new Date());
   await o.getByLabel("Start date").fill(day);
+  assert.equal(
+    await o.getByLabel("Enrollment full name").inputValue(),
+    "Browser member",
+  );
   await o.getByLabel("Enrollment full name").fill("Test Member");
   await o.getByLabel("Enrollment phone").fill("9876543210");
   await button(o, "Send request");
@@ -190,6 +205,7 @@ async function run() {
     .getByRole("button", { name: "Add exercise" })
     .click();
   await button(u, "Complete Test press");
+  await u.getByRole("button", { name: "Undo Test press" }).waitFor();
   await button(u, "Open navigation");
   await button(u, "Sign out");
   await login(u, memberEmail);
@@ -210,9 +226,18 @@ async function run() {
   await button(u, "Open navigation");
   await button(u, "Personal QR");
   await u.getByLabel("Location name").fill("Home studio");
+  await button(u, "Use current location");
+  await u.getByLabel(/Confirm pin/).check();
   await button(u, "Create personal QR");
   await button(u, "Open QR");
+  const personalCode = await u.locator("dialog strong").innerText();
   const personalImage = await u.locator("img.qr").getAttribute("src");
+  await u.emulateMedia({ media: "print" });
+  assert.ok(await u.locator("img.qr").isVisible());
+  assert.equal(await u.getByText("Print QR").isVisible(), false);
+  const print = await u.pdf({ format: "A4" });
+  assert.ok(print.length > 1000);
+  await u.emulateMedia({ media: "screen" });
   await button(u, "Close");
   await button(u, "Open navigation");
   await button(u, "Today");
@@ -226,6 +251,32 @@ async function run() {
   console.log(
     "Browser camera decoder read a synthetic video stream and confirmed a personal check-in",
   );
+  await button(o, "Reception QR");
+  for (const code of [
+    await o.locator(".printQR strong").innerText(),
+    personalCode,
+  ]) {
+    await button(u, "Scan QR");
+    await u.getByLabel("Attendance code").fill(code);
+    await button(u, "Confirm check-in");
+    await button(u, "Done");
+  }
+  await memberPage("My gym");
+  await button(u, name);
+  await u.locator(".gymDetail .gymMarker").waitFor();
+  await button(u, "Back to directory");
+  await u.getByText(/km$/).first().waitFor();
+  await memberPage("Diet plans");
+  await button(u, "Create diet plan");
+  await u.getByLabel("Plan name").fill("Training breakfast");
+  await u.getByLabel("Meal", { exact: true }).fill("Breakfast");
+  await u.getByLabel("Food", { exact: true }).fill("Oats");
+  await u.getByLabel("Quantity and unit").fill("50 g");
+  await u.getByLabel("kcal", { exact: true }).fill("190");
+  await button(u, "Save diet plan");
+  await u.getByRole("heading", { name: "Training breakfast" }).waitFor();
+  await memberPage("Today");
+  await u.getByRole("heading", { name: "Training breakfast" }).waitFor();
   const trainerEmail = await signup("trainer");
   await button(o, "Staff");
   await o.getByLabel("Registered email").fill(trainerEmail);
@@ -261,7 +312,25 @@ async function run() {
   console.log(
     "Staff invitation, trainer assignment, published diet and private draft verified across portals",
   );
-  await button(t, "Templates");
+  await button(t, "Diet Plans");
+  await t.getByLabel("Name", { exact: true }).fill("Assigned breakfast");
+  await t.getByLabel("Description", { exact: true }).fill("Training day meal");
+  await t.getByLabel("Meal", { exact: true }).fill("Breakfast");
+  await t.getByLabel("Food", { exact: true }).fill("Banana");
+  await t.getByLabel("Quantity and unit").fill("100 g");
+  await t.getByLabel("kcal", { exact: true }).fill("89");
+  await t.locator('select[name="status"]').selectOption("published");
+  await button(t, "Save template");
+  await t
+    .getByLabel("Edit template")
+    .selectOption({ label: "Assigned breakfast · published" });
+  await t.getByLabel("Effective date").fill(day);
+  await button(t, "Assign template");
+  await t.getByText(/Browser member · Assigned breakfast · /).waitFor();
+  await memberPage("Today");
+  await u.getByRole("heading", { name: "Assigned breakfast" }).waitFor();
+  await t.getByLabel("Edit template").selectOption("");
+
   await t
     .locator('select:has(option:text-is("workout"))')
     .selectOption("workout");
@@ -280,7 +349,10 @@ async function run() {
   await button(t, "Assign template");
   await t.getByText(/Browser member · Browser strength · /).waitFor();
   await button(u, "Notifications");
-  await u.getByText("Training plan assigned", { exact: true }).waitFor();
+  await u
+    .getByText("Training plan assigned", { exact: true })
+    .first()
+    .waitFor();
   await button(u, "Mark all as read");
   await u
     .getByRole("button", { name: "Mark as read", exact: true })
@@ -289,7 +361,7 @@ async function run() {
   await button(u, "Close");
   await button(u, "Open navigation");
   await button(u, "Plans");
-  await button(u, "Use for Today");
+  await button(u, "Use assigned plan for Today");
   await u.getByText("Current Today source", { exact: true }).waitFor();
   await button(u, "Open navigation");
   await button(u, "Today");
@@ -297,20 +369,105 @@ async function run() {
     .getByRole("button", { name: "Complete Test squat", exact: true })
     .waitFor();
 
-  async function memberPage(label){await button(u,"Open navigation");await button(u,label)}
-  await u.getByRole("button",{name:"Undo Test press",exact:true}).waitFor();
-  const testRows=[{id:randomUUID(),name:"Cable row",sets:3,reps:9},{id:randomUUID(),name:"Cable row",sets:2,reps:6}];
-  await Week.updateOne({user:ids.member.id,day:new Date(day+"T12:00Z").getUTCDay()},{$set:{items:testRows}},{upsert:true});
-  await memberPage("Plans");await button(u,"Use personal plan for Today");await u.getByText("Personal checklist restored.",{exact:true}).waitFor();await button(u,"View today’s workout");
-  await u.getByRole("button",{name:"Undo Test press",exact:true}).waitFor();
-  for(let n=0;n<2;n++){await u.getByRole("button",{name:"Remove Cable row from Today",exact:true}).first().click();await u.waitForFunction(n=>document.querySelectorAll('[aria-label="Remove Cable row from Today"]').length===n,1-n)}
-  await button(u,"Remove Test press from Today");await u.reload();await u.getByText(/Your checklist is empty/).waitFor();
-  await memberPage("Plans");await u.getByRole("button",{name:"Add to Today",exact:true}).last().click();await u.getByText("Added to Today.",{exact:true}).waitFor();await button(u,"View today’s workout");await u.reload();await u.getByText("2 sets · 6 reps",{exact:true}).waitFor();
-  assert.equal(await u.getByRole("button",{name:"Complete Cable row",exact:true}).count(),1);
-  await memberPage("Plans");await button(u,"Use personal plan for Today");await u.getByText("Personal checklist restored.",{exact:true}).waitFor();await button(u,"View today’s workout");await u.reload();await u.getByText("3 sets · 9 reps",{exact:true}).waitFor();assert.equal(await u.getByRole("button",{name:"Complete Cable row",exact:true}).count(),2);
-  console.log("Daily custom progress, explicit restoration, repeated exercises, row addition and reload verified");
-  const downloadEvent = a.waitForEvent("download");
+  async function memberPage(label) {
+    await button(u, "Open navigation");
+    await button(u, label);
+  }
+  await u
+    .getByRole("button", { name: "Undo Test press", exact: true })
+    .waitFor();
+  const testRows = [
+    { id: randomUUID(), name: "Cable row", sets: 3, reps: 9 },
+    { id: randomUUID(), name: "Cable row", sets: 2, reps: 6 },
+  ];
+  await Week.updateOne(
+    { user: ids.member.id, day: new Date(day + "T12:00Z").getUTCDay() },
+    { $set: { items: testRows } },
+    { upsert: true },
+  );
+  await memberPage("Plans");
+  await button(u, "Use personal plan for Today");
+  await u.getByText("Personal checklist restored.", { exact: true }).waitFor();
+  await button(u, "View today’s workout");
+  await u
+    .getByRole("button", { name: "Undo Test press", exact: true })
+    .waitFor();
+  for (let n = 0; n < 2; n++) {
+    await u
+      .getByRole("button", { name: "Remove Cable row from Today", exact: true })
+      .first()
+      .click();
+    await u.waitForFunction(
+      (n) =>
+        document.querySelectorAll('[aria-label="Remove Cable row from Today"]')
+          .length === n,
+      1 - n,
+    );
+  }
+  await button(u, "Remove Test press from Today");
+  await u.reload();
+  await u.getByText(/Your checklist is empty/).waitFor();
+  await memberPage("Plans");
+  await button(u, "Use personal plan for Today");
+  await u.getByText("Personal checklist restored.", { exact: true }).waitFor();
+  await button(u, "View today’s workout");
+  await u.reload();
+  await u.getByText("3 sets · 9 reps", { exact: true }).waitFor();
+  await u.screenshot({
+    path: path.join(folder, "restored-workout.png"),
+    fullPage: true,
+  });
+  assert.equal(
+    await u
+      .getByRole("button", { name: "Complete Cable row", exact: true })
+      .count(),
+    2,
+  );
+  for (const remaining of [1, 0]) {
+    await button(u, "Remove Cable row from Today");
+    await u.waitForFunction(
+      (n) =>
+        document.querySelectorAll('[aria-label="Remove Cable row from Today"]')
+          .length === n,
+      remaining,
+    );
+  }
+  await memberPage("Plans");
+  await u
+    .getByRole("button", { name: "Add to Today", exact: true })
+    .last()
+    .click();
+  await u.getByText("Added to Today.", { exact: true }).waitFor();
+  await button(u, "View today’s workout");
+  await u.reload();
+  await u.getByText("2 sets · 6 reps", { exact: true }).waitFor();
+  assert.equal(
+    await u
+      .getByRole("button", { name: "Complete Cable row", exact: true })
+      .count(),
+    1,
+  );
+  await memberPage("Plans");
+  await button(u, "Use personal plan for Today");
+  await u.getByText("Personal checklist restored.", { exact: true }).waitFor();
+  await button(u, "View today’s workout");
+  await u.reload();
+  await u.getByText("3 sets · 9 reps", { exact: true }).waitFor();
+  assert.equal(
+    await u
+      .getByRole("button", { name: "Complete Cable row", exact: true })
+      .count(),
+    2,
+  );
+  console.log(
+    "Daily custom progress, explicit restoration, repeated exercises, row addition and reload verified",
+  );
+  await a.reload();
+  const exportResponse = a.waitForResponse((r) => r.url().includes("/export"));
+  const downloadEvent = a.waitForEvent("download", { timeout: 60000 });
   await button(a, "Download Excel workbook");
+  const exported = await exportResponse;
+  assert.equal(exported.status(), 200, "Gym workbook export failed");
   const download = await downloadEvent;
   const workbook = new (require("exceljs").Workbook)();
   await workbook.xlsx.readFile(await download.path());
@@ -322,7 +479,7 @@ async function run() {
 }
 run()
   .catch((e) => {
-    console.error(e.message);
+    console.error(e.stack);
     process.exitCode = 1;
   })
   .finally(async () => {
@@ -339,6 +496,7 @@ run()
       await require("../models").Notice.deleteMany({
         recipient: { $in: created },
       });
+      await Template.deleteMany({ user: { $in: created } });
       await User.deleteMany({ _id: { $in: created } });
       await mongoose.disconnect();
     }

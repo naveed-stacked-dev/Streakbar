@@ -24,25 +24,63 @@ const enrollment = { fullName: "Test member", phone: "9876543210" };
 test("rest day reapplication and next-date checklist preserve daily history", async () => {
   const role = "calendarTest";
   a[role] = await models.User.create({
-    email: "calendar@test.local", memberId: randomUUID(), name: "Calendar",
-    zone: "Asia/Kolkata", city: "Hyderabad",
+    email: "calendar@test.local",
+    memberId: randomUUID(),
+    name: "Calendar",
+    zone: "Asia/Kolkata",
+    city: "Hyderabad",
   });
   const user = a[role].id;
   const { today } = require("../services/workout");
   const tomorrow = offset(day, 1);
   const weekday = new Date(tomorrow + "T12:00Z").getUTCDay();
   const row = { id: randomUUID(), name: "Walk", minutes: 15 };
-  await call(role, "put", "/week/" + weekday, {items: [row]}).expect(200);
-  const custom = (await call(role, "post", "/today", {name: "Stretch", minutes: 5}).expect(200)).body.items[0];
-  await call(role, "put", "/today/" + custom.id, {done:true}).expect(200);
-  await call(role, "put", "/templates/source", {source:"personal"}).expect(200);
-  await call(role, "put", "/templates/source", {source:randomUUID()}).expect(403);
-  const before = await models.Day.findOne({user, date:day}).lean();
-  assert.deepEqual(before.items.map((i) => [i.id, i.done]), [[custom.id, true]]);
+  await call(role, "put", "/week/" + weekday, { items: [row] }).expect(200);
+  const custom = (
+    await call(role, "post", "/today", { name: "Stretch", minutes: 5 }).expect(
+      200,
+    )
+  ).body.items[0];
+  await call(role, "put", "/today/" + custom.id, { done: true }).expect(200);
+  await call(role, "put", "/templates/source", { source: "personal" }).expect(
+    200,
+  );
+  await call(role, "put", "/templates/source", { source: randomUUID() }).expect(
+    403,
+  );
+  const before = await models.Day.findOne({ user, date: day }).lean();
+  assert.deepEqual(
+    before.items.map((i) => [i.id, i.done]),
+    [[custom.id, true]],
+  );
   const next = await today(user, tomorrow);
-  assert.deepEqual(next.items.map((i) => [i.name, i.minutes, i.done]), [["Walk",15,false]]);
-  assert.deepEqual(await models.Day.findOne({user, date:day}).lean(), before);
-  assert.equal((await models.Week.findOne({user, day:weekday})).items[0].id, row.id);
+  const legacyDate = offset(tomorrow, 7);
+  await models.Day.create({
+    user,
+    date: legacyDate,
+    items: [
+      { ...row, id: randomUUID(), done: true },
+      { ...row, id: randomUUID(), done: false },
+    ],
+  });
+  const migrated = await today(user, legacyDate);
+  assert.deepEqual(
+    migrated.items.map((i) => i.origin),
+    ["plan", "custom"],
+  );
+  assert.equal(migrated.items[0].done, true);
+  assert.deepEqual(
+    next.items.map((i) => [i.name, i.minutes, i.done]),
+    [["Walk", 15, false]],
+  );
+  assert.deepEqual(
+    await models.Day.findOne({ user, date: day }).lean(),
+    before,
+  );
+  assert.equal(
+    (await models.Week.findOne({ user, day: weekday })).items[0].id,
+    row.id,
+  );
 });
 const fix = () => ({
   latitude: 17,
@@ -185,6 +223,7 @@ test("gym scope, subscription consent, inclusive renewals, concurrent attendance
   const location = (
     await call("member", "post", "/locations", {
       name: "Home",
+      pin: { latitude: 17, longitude: 78 },
       zone: "Asia/Kolkata",
     })
   ).body;
@@ -193,6 +232,7 @@ test("gym scope, subscription consent, inclusive renewals, concurrent attendance
   );
   const personal = await call("member", "post", "/scan", {
     code: location.token,
+    fix: fix(),
   }).expect(200);
   assert.equal(personal.body.kind, "personal");
   await call("member", "delete", "/locations/" + location._id).expect(200);
@@ -474,6 +514,21 @@ test("custom grants, XLSX sheet scope, templates and notification isolation", as
     { user: a.member.id, effective: day },
   ).expect(200);
   assert.equal(repeated.body._id, assignment._id);
+  const assignedRow = {
+    assignment: assignment._id,
+    plannerDay: content.schedule[0].day,
+    index: 0,
+    name: "Squat",
+    reps: 99,
+  };
+  await Promise.all(
+    [1, 2].map(() => call("member", "post", "/today", assignedRow).expect(200)),
+  );
+  const rows = (await call("member", "get", "/me")).body.session.items.filter(
+    (i) => i.entryKey?.startsWith(assignment._id + ":"),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].reps, 8);
   await require("../services/notices").scheduleExpiries();
   await require("../services/notices").scheduleExpiries();
   assert.equal(
@@ -528,6 +583,7 @@ test("custom grants, XLSX sheet scope, templates and notification isolation", as
     ),
   );
   await call("owner", "post", path + "/cancel/" + snapshot.id).expect(200);
+  await call("member", "post", "/today", assignedRow).expect(403);
   assert.equal(
     (await call("member", "get", "/me")).body.session.source,
     "personal",
@@ -566,5 +622,222 @@ test("admin-created Gym ID is retry-safe and owner onboarding is scoped", async 
     (await models.Notice.collection.indexes()).some(
       (index) => index.key.expires === 1 && index.expireAfterSeconds === 0,
     ),
+  );
+});
+test("personal diet and profile ownership, workout location validation", async () => {
+  const diet = {
+    name: "Training meals",
+    goal: "Maintenance",
+    notes: "",
+    meals: [
+      {
+        name: "Breakfast",
+        food: "Oats",
+        portion: "50 g",
+        day: "Monday",
+        kcal: 190,
+        protein: 6,
+        estimated: false,
+      },
+    ],
+  };
+  const saved = (
+    await call("member", "post", "/templates/personal", diet).expect(200)
+  ).body;
+  assert.deepEqual(saved.content.meals, diet.meals);
+  await call("other", "put", "/templates/personal/" + saved._id, diet).expect(
+    404,
+  );
+  await call("member", "put", "/templates/personal/" + saved._id, {
+    ...diet,
+    goal: "Custom",
+  }).expect(200);
+  assert.equal(
+    (await call("member", "get", "/templates/personal")).body[0].content.goal,
+    "Custom",
+  );
+  await call("member", "delete", "/templates/personal/" + saved._id).expect(
+    200,
+  );
+  await call("member", "put", "/account", {
+    name: "Updated member",
+    city: "Hyderabad",
+    zone: "Asia/Kolkata",
+    phone: "9876543210",
+  }).expect(200);
+  assert.equal(
+    (await call("member", "get", "/me")).body.user.phone,
+    "9876543210",
+  );
+  const point = { latitude: 17, longitude: 78 };
+  const loc = (
+    await call("member", "post", "/locations", {
+      name: "Park",
+      zone: "Asia/Kolkata",
+      pin: point,
+    }).expect(200)
+  ).body;
+  await call("member", "post", "/scan", {
+    code: loc.token,
+    fix: { ...fix(), latitude: 16 },
+  }).expect(403);
+  await call("member", "post", "/scan", { code: loc.token }).expect(400);
+  const first = (
+    await call("member", "post", "/scan", {
+      code: loc.token,
+      fix: fix(),
+    }).expect(200)
+  ).body;
+  assert.equal(
+    (
+      await call("member", "post", "/scan", {
+        code: loc.token,
+        fix: fix(),
+      }).expect(200)
+    ).body._id,
+    first._id,
+  );
+});
+
+test("gym profile images use gym-owned S3 tickets and publish verified images", async (t) => {
+  const { S3Client, HeadObjectCommand } = require("@aws-sdk/client-s3");
+  const overrides = {
+    S3_BUCKET: "streakbar-test-media",
+    CLOUDFRONT_URL: "https://media.streakbar.test",
+    AWS_REGION: "ap-south-1",
+    AWS_ACCESS_KEY_ID: "test-access-key",
+    AWS_SECRET_ACCESS_KEY: "test-secret-key",
+  };
+  const original = Object.fromEntries(
+    Object.keys(overrides).map((key) => [key, process.env[key]]),
+  );
+  Object.assign(process.env, overrides);
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const objects = new Map();
+  t.mock.method(S3Client.prototype, "send", async (command) => {
+    assert.ok(command instanceof HeadObjectCommand);
+    assert.equal(command.input.Bucket, overrides.S3_BUCKET);
+    const object = objects.get(command.input.Key);
+    if (!object)
+      throw Object.assign(Error("Missing test object"), {
+        $metadata: { httpStatusCode: 404 },
+      });
+    return object;
+  });
+  const path = "/gyms/" + gym + "/photo";
+  const image = { slot: "logo", mimeType: "image/png", sizeBytes: 42 };
+  await call("reception", "post", path, image).expect(403);
+  await call("owner", "post", path, {
+    ...image,
+    sizeBytes: 11 * 1024 * 1024,
+  }).expect(400);
+  const legacy = "/photos/club.jpg";
+  await models.Gym.updateOne({ _id: gym }, { $set: { photos: [legacy] } });
+  async function presign(slot) {
+    const ticket = (
+      await call("owner", "post", path, { ...image, slot }).expect(200)
+    ).body;
+    const url = new URL(ticket.url);
+    assert.ok(
+      url.searchParams.get("X-Amz-SignedHeaders").includes("content-length"),
+    );
+    assert.ok(
+      url.searchParams.get("X-Amz-SignedHeaders").includes("content-type"),
+    );
+    assert.equal(ticket.headers["If-None-Match"], "*");
+    const key = url.pathname.slice(1);
+    assert.ok(key.startsWith("gyms/" + gym + "/" + slot + "/"));
+    return {
+      uploadId: ticket.uploadId,
+      key,
+      url: overrides.CLOUDFRONT_URL + "/" + key,
+    };
+  }
+  const logo = await presign("logo");
+  await call("owner", "post", path + "/confirm", { url: logo.url }).expect(400);
+  await call("owner", "post", path + "/confirm", logo).expect(409);
+  objects.set(logo.key, { ContentType: "image/webp", ContentLength: 42 });
+  await call("owner", "post", path + "/confirm", logo).expect(400);
+  assert.equal((await models.Gym.findById(gym)).logoUrl, undefined);
+  objects.set(logo.key, { ContentType: "image/png", ContentLength: 42 });
+  await call("owner", "post", path + "/confirm", logo).expect(200);
+  const banner = await presign("banner");
+  const photos = [await presign("ambience"), await presign("ambience")];
+  for (const ticket of [banner, ...photos]) {
+    objects.set(ticket.key, { ContentType: "image/png", ContentLength: 42 });
+    await call("owner", "post", path + "/confirm", ticket).expect(200);
+  }
+  await call("owner", "post", path + "/confirm", photos[0]).expect(200);
+  await models.Gym.updateOne({ _id: gym }, { $set: { status: "approved" } });
+  const profile = (
+    await call("member", "get", "/gym-profile/" + gym).expect(200)
+  ).body;
+  assert.equal(profile.logoUrl, logo.url);
+  assert.equal(profile.bannerUrl, banner.url);
+  assert.deepEqual(profile.photos, [legacy]);
+  assert.deepEqual(
+    profile.ambiencePhotos,
+    photos.map((p) => p.url),
+  );
+  const discovery = (
+    await request(app).get("/api/v1/discovery").expect(200)
+  ).body.find((g) => g._id === gym);
+  assert.equal(discovery.bannerUrl, banner.url);
+  await call("owner", "delete", path + "/ambience", {
+    url: photos[0].url,
+  }).expect(200);
+  assert.deepEqual((await models.Gym.findById(gym)).ambiencePhotos, [
+    photos[1].url,
+  ]);
+});
+
+test("map permission choices are persisted per account and browser", async () => {
+  const path = "/account/location-permission";
+  const browserId = randomUUID();
+  const otherBrowser = randomUUID();
+  await request(app)
+    .put("/api/v1" + path)
+    .send({ browserId, choice: "granted" })
+    .expect(401);
+  await call("member", "put", path, { browserId, choice: "granted" }).expect(
+    200,
+  );
+  await call("member", "put", path, { browserId, choice: "denied" }).expect(
+    200,
+  );
+  await call("member", "put", path, {
+    browserId: otherBrowser,
+    choice: "granted",
+  }).expect(200);
+  await call("independent", "put", path, {
+    browserId,
+    choice: "granted",
+  }).expect(200);
+  await call("member", "put", path, { browserId, choice: "prompt" }).expect(
+    400,
+  );
+  const choices = await models.LocationPermission.find({ user: a.member.id });
+  assert.equal(choices.length, 2);
+  assert.equal(
+    choices.find((row) => row.browserId === browserId).choice,
+    "denied",
+  );
+  assert.equal(
+    choices.find((row) => row.browserId === otherBrowser).choice,
+    "granted",
+  );
+  assert.equal(
+    (
+      await models.LocationPermission.findOne({
+        user: a.independent.id,
+        browserId,
+      })
+    ).choice,
+    "granted",
   );
 });

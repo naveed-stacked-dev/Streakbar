@@ -149,6 +149,7 @@ async function records(query) {
       ...l,
       gymName: gym.name,
       zone: gym.zone,
+      city: u.city,
       name: u.name,
       memberId: u.memberId,
       periods: l.periods.map((p) => ({

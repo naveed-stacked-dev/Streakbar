@@ -9,12 +9,13 @@ const {
   Day,
   Diet,
   Location,
+  LocationPermission,
 } = require("../models");
 const { wrap, auth, fail, limit } = require("../middleware/auth");
 const { z, str, date, zone, item } = require("../validation");
 const { decide, records, checkin } = require("../controllers/membership");
 const { localDate, streak } = require("../services/time");
-const { activeToday } = require("../services/workout");
+const { activeToday, schedule } = require("../services/workout");
 const cache = require("../services/cache");
 router.use(auth);
 router.get(
@@ -101,10 +102,52 @@ router.get(
     });
   }),
 );
+router.get(
+  "/gym-profile/:id",
+  wrap(async (req, res) => {
+    const id = req.params.id,
+      linked = await require("../models").Link.exists({
+        user: req.user.id,
+        gym: id,
+      });
+    const gym = await Gym.findOne(
+      linked ? { _id: id } : { _id: id, status: "approved" },
+    ).select(
+      "name city locality address hours contact amenities photos logoUrl bannerUrl ambiencePhotos plans demo zone pin bio",
+    );
+    if (!gym) fail(404, "Gym profile unavailable.");
+    res.json(gym);
+  }),
+);
+router.put(
+  "/account/location-permission",
+  limit("location-permission", 20, 60),
+  wrap(async (req, res) => {
+    const { browserId, choice } = z
+      .object({
+        browserId: z.string().uuid(),
+        choice: z.enum(["granted", "denied"]),
+      })
+      .parse(req.body);
+    await LocationPermission.updateOne(
+      { user: req.user.id, browserId },
+      { $set: { choice } },
+      { upsert: true },
+    );
+    res.json({ ok: true });
+  }),
+);
 router.put(
   "/account",
   wrap(async (req, res) => {
-    const b = z.object({ name: str, city: str, zone }).parse(req.body);
+    const b = z
+      .object({
+        name: str,
+        phone: z.string().max(32).optional(),
+        city: str,
+        zone,
+      })
+      .parse(req.body);
     await User.updateOne({ _id: req.user.id }, { $set: b });
     res.json({ ok: true });
   }),
@@ -123,12 +166,18 @@ router.post(
 router.post(
   "/locations",
   wrap(async (req, res) => {
-    const b = z.object({ name: str, zone }).parse(req.body);
+    const b = z
+      .object({
+        name: str,
+        zone,
+        pin: require("../validation").profile.shape.pin.unwrap(),
+      })
+      .parse(req.body);
     res.json(
       await Location.create({
         ...b,
         user: req.user.id,
-        token: crypto.randomBytes(24).toString("hex"),
+        token: "P-" + crypto.randomBytes(5).toString("hex").toUpperCase(),
         revoked: false,
       }),
     );
@@ -167,8 +216,10 @@ router.post(
         410,
         "Code expired or unavailable. Scan the current QR at your location.",
       );
-    if (kind === "gym")
-      require("../services/geofence").verifyPosition(place.pin, req.body.fix);
+    if (!Number.isFinite(place.pin?.latitude))
+      fail(409, "A confirmed location is required. Create a new pinned QR.");
+
+    require("../services/geofence").verifyPosition(place.pin, req.body.fix);
     res.json(await checkin(req.user.id, place, kind, req.user.id, ""));
   }),
 );
@@ -215,37 +266,35 @@ router.post(
       done: false,
       origin: "custom",
     };
-    if (req.body.assignment !== undefined) {
-      const { eligible } = require("../services/assignments");
+    if (
+      req.body.plannerDay !== undefined ||
+      req.body.assignment !== undefined
+    ) {
       const weekday = z.number().int().min(0).max(6).parse(req.body.plannerDay);
-      const index = z.number().int().nonnegative().parse(req.body.index);
-      const assignment = (await eligible(req.user.id)).find(
-        (a) => a._id === req.body.assignment && a.content.kind === "workout",
-      );
-      if (!assignment) fail(403, "An active assignment is required.");
-      const row = assignment.content.schedule.filter((d) => d.day === weekday)
-        .flatMap((d) => d.items)[index];
-      if (!row) fail(404, "Assigned exercise unavailable.");
-      entry = { ...row, id: crypto.randomUUID(), done: false, origin: "plan",
-        entryKey: assignment._id + ":" + weekday + ":" + index };
-    } else if (req.body.plannerDay !== undefined) {
-      const weekday = z.number().int().min(0).max(6).parse(req.body.plannerDay);
-      const week = await Week.findOne({ user: req.user.id, day: weekday });
-      const row = week?.items.find((i) => i.id === b.id);
+      const source =
+        req.body.assignment === undefined
+          ? "personal"
+          : str.parse(req.body.assignment);
+      const rows = await schedule(req.user.id, weekday, source);
+      if (!rows) fail(403, "An active assignment is required.");
+      const row =
+        source === "personal"
+          ? rows.find((i) => i.id === b.id)
+          : rows[z.number().int().nonnegative().parse(req.body.index)];
       if (!row) fail(404, "Plan row changed. Refresh Plans.");
-      entry = {
-        ...row.toObject(),
-        id: crypto.randomUUID(),
-        entryKey: "personal:" + weekday + ":" + row.id,
-        origin: "plan",
-        done: false,
-      };
+      entry = { ...row, id: crypto.randomUUID(), origin: "plan", done: false };
     }
     const query = { _id: session.id, source: session.source || null };
     if (entry.entryKey) query["items.entryKey"] = { $ne: entry.entryKey };
     await Day.updateOne(query, { $push: { items: entry } });
     const saved = await Day.findById(session.id);
-    if (!saved?.items.some((i) => i.id === entry.id || (entry.entryKey && i.entryKey === entry.entryKey)))
+    if (
+      !saved?.items.some(
+        (i) =>
+          i.id === entry.id ||
+          (entry.entryKey && i.entryKey === entry.entryKey),
+      )
+    )
       fail(409, "Session changed. Refresh and retry.");
     res.json(saved);
   }),

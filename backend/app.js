@@ -54,7 +54,7 @@ r.get(
   wrap(async (req, res) => {
     const gyms = await Gym.find({ status: "approved" })
       .select(
-        "name city locality address hours contact amenities photos plans demo zone pin",
+        "name city locality address hours contact amenities photos logoUrl bannerUrl ambiencePhotos plans demo zone pin bio",
       )
       .lean();
     const term = String(req.query.q || "").toLowerCase(),

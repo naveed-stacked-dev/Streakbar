@@ -1,12 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { Map as LeafletMap, CircleMarker } from "leaflet";
+import type { Map as LeafletMap, Marker } from "leaflet";
 import "leaflet/dist/leaflet.css";
+import LocationSearch from "./shared/LocationSearch";
+import { mapLocation } from "./shared/mapLocation";
+import { gymMarkerOptions } from "./shared/gymMarker";
 type Point = { latitude: number; longitude: number };
 export default function Pin({ saved }: { saved?: Point }) {
   const root = useRef<HTMLDivElement>(null),
     map = useRef<LeafletMap | null>(null),
-    marker = useRef<CircleMarker | null>(null);
+    marker = useRef<Marker | null>(null);
   const latitude = saved?.latitude,
     longitude = saved?.longitude;
   const [point, pick] = useState<Point | undefined>(saved),
@@ -28,7 +31,11 @@ export default function Pin({ saved }: { saved?: Point }) {
           "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         { attribution: "© OpenStreetMap contributors" },
       ).addTo(m);
-      marker.current = L.circleMarker(m.getCenter(), { radius: 7 });
+      marker.current = L.marker(m.getCenter(), {
+        icon: L.divIcon(gymMarkerOptions),
+        title: "Gym location",
+        alt: "Gym location",
+      });
       if (latitude !== undefined) marker.current.addTo(m);
       m.on("click", (e) => {
         pick({ latitude: e.latlng.lat, longitude: e.latlng.lng });
@@ -49,25 +56,28 @@ export default function Pin({ saved }: { saved?: Point }) {
   }, [point]);
   return (
     <section>
+      <LocationSearch
+        onPick={(p) => {
+          pick(p);
+          confirm(false);
+          map.current?.setView([p.latitude, p.longitude], 16);
+        }}
+      />
       <div ref={root} style={{ height: 240 }} aria-label="Gym map pin picker" />
       <button
         type="button"
         className="secondary"
-        onClick={() =>
-          navigator.geolocation.getCurrentPosition(
-            (p) => {
-              const { latitude, longitude } = p.coords;
-              pick({ latitude, longitude });
-              confirm(false);
-              map.current?.setView([latitude, longitude], 17);
-            },
-            () =>
-              setMessage(
-                "Location unavailable. Click the map to place the pin.",
-              ),
-            { enableHighAccuracy: true, timeout: 15000 },
-          )
-        }
+        onClick={async () => {
+          try {
+            const { latitude, longitude } = await mapLocation(true);
+            pick({ latitude, longitude });
+            confirm(false);
+            map.current?.setView([latitude, longitude], 17);
+            setMessage("");
+          } catch (error) {
+            setMessage((error as Error).message);
+          }
+        }}
       >
         Use current location
       </button>

@@ -6,6 +6,11 @@ if (!["users", "gym", "admin"].includes(path.basename(target)))
 fs.cpSync(path.join(__dirname, "../shared"), path.join(target, "app/shared"), {
   recursive: true,
 });
+if (path.basename(target) === "users")
+  fs.copyFileSync(
+    path.join(__dirname, "../gym/app/Pin.tsx"),
+    path.join(target, "app/SharedPin.tsx"),
+  );
 if (path.basename(target) !== "users")
   fs.cpSync(
     path.join(__dirname, "../users/public/photos"),

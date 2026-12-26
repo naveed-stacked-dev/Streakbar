@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ClipboardList, QrCode } from "lucide-react";
+import GymImages from "./GymImages";
 import { EnrollmentFields, OfferEditor } from "./Offers";
 import { Reports, RoleEditor } from "./shared/Reports";
 import { Templates } from "./shared/Templates";
@@ -88,6 +89,7 @@ function Listing({
           />
         ))}
       </div>
+      <Field label="Gym bio" name="bio" value={gym?.bio} required={false} />
       <Pin saved={gym?.pin} />
       {!gym && <Field name="zone" label="Gym timezone" value="Asia/Kolkata" />}
       <Field
@@ -133,7 +135,12 @@ function Reception({ id }: { id: string }) {
     <section className="card printQR" style={{ textAlign: "center" }}>
       <h2>Reception check-in</h2>
       {code ? (
-        <Qr code={code} />
+        <>
+          <Qr code={code} />
+          <p>
+            Attendance code <strong>{code}</strong>
+          </p>
+        </>
       ) : (
         <Empty>{error || "Preparing reception QR…"}</Empty>
       )}
@@ -309,6 +316,7 @@ function Workspace({
     [query, search] = useState(""),
     [memberId, member] = useState(""),
     [match, matched] = useState(""),
+    [phone, matchPhone] = useState(""),
     [from, startDate] = useState(""),
     [to, endDate] = useState("");
   const grant = m.gyms.find((g) => g.id === id) || m.gyms[0],
@@ -317,7 +325,7 @@ function Workspace({
     role = grant?.role,
     tab = !grant
       ? "Listing"
-      : role === "trainer" && page !== "Templates"
+      : role === "trainer" && page !== "Diet Plans"
         ? "Assigned members"
         : page;
   const generation = useRef(0);
@@ -352,10 +360,11 @@ function Workspace({
     role === "owner"
       ? [
           "Overview",
+          "Membership Plans",
           "Enrollment",
           "Members",
           "Reception QR",
-          "Templates",
+          "Diet Plans",
           "Reports",
           "Staff",
           "Listing",
@@ -363,7 +372,7 @@ function Workspace({
       : role === "receptionist"
         ? ["Overview", "Enrollment", "Members", "Reception QR"]
         : role === "trainer"
-          ? ["Assigned members", "Templates"]
+          ? ["Assigned members", "Diet Plans"]
           : grant
             ? ["Reports"]
             : ["Listing"];
@@ -390,6 +399,7 @@ function Workspace({
                 set("Overview");
                 member("");
                 matched("");
+                matchPhone("");
               }}
             >
               {m.gyms.map((g) => (
@@ -448,7 +458,7 @@ function Workspace({
           ))}
         </section>
       ))}
-      {tab === "Templates" && gid ? (
+      {tab === "Diet Plans" && gid ? (
         <Templates key={gid} gym={gid} />
       ) : !["owner", "receptionist", "trainer"].includes(role || "") &&
         grant ? (
@@ -626,6 +636,11 @@ function Workspace({
               </section>
             </>
           )}
+          {tab === "Membership Plans" && role === "owner" && (
+            <section className="card">
+              <OfferEditor gym={data.gym} write={write} />
+            </section>
+          )}
           {tab === "Enrollment" && (
             <div className="grid2">
               <section className="card">
@@ -637,6 +652,7 @@ function Workspace({
                     onChange={(e) => {
                       member(e.target.value);
                       matched("");
+                      matchPhone("");
                     }}
                   />
                 </label>
@@ -644,12 +660,13 @@ function Workspace({
                   className="textbtn"
                   onClick={() =>
                     act(async () => {
-                      const r = await api<{ name: string }>(
+                      const r = await api<{ name: string; phone?: string }>(
                         base +
                           "/lookup?memberId=" +
                           encodeURIComponent(memberId),
                       );
                       matched(r.name);
+                      matchPhone(r.phone || "");
                     }, "Member found.")
                   }
                 >
@@ -667,7 +684,12 @@ function Workspace({
                     )
                   }
                 >
-                  <EnrollmentFields gym={data.gym} />
+                  <EnrollmentFields
+                    key={memberId + match + phone}
+                    gym={data.gym}
+                    name={match}
+                    phone={phone}
+                  />
                   <Field
                     name="details"
                     label="Enrollment notes"
@@ -701,105 +723,160 @@ function Workspace({
                 <input
                   value={query}
                   onChange={(e) => search(e.target.value)}
-                  placeholder="Search name or member ID"
+                  placeholder="Search name, phone or member ID"
                 />
               </label>
-              {data.rows
-                .filter((r) =>
-                  (r.name + r.memberId + (r.gymMemberId || ""))
-                    .toLowerCase()
-                    .includes(query.toLowerCase()),
-                )
-                .map((r) => (
-                  <details className="foot" key={r._id}>
-                    <summary>
-                      {r.name} · {r.gymMemberId || r.memberId}
-                    </summary>
-                    {["diet", "workout"].map((kind) => {
-                      const assigned = data.assignments?.find(
-                        (a) => a.user === r.user && a.kind === kind,
-                      );
-                      return (
-                        assigned && (
-                          <p key={kind}>
-                            Assigned {kind}: {assigned.name} ·{" "}
-                            {assigned.effective}
-                          </p>
+              <div className="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        "Member",
+                        "Phone / city",
+                        "Plan / duration",
+                        "Start",
+                        "End",
+                        "Days left",
+                        "Status",
+                      ].map((h) => (
+                        <th key={h}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.rows
+                      .filter((r) =>
+                        (
+                          r.name +
+                          r.memberId +
+                          (r.gymMemberId || "") +
+                          r.periods.map((p) => p.phone).join(" ")
                         )
-                      );
-                    })}
-                    {r.periods.map((p) => (
-                      <div className="row" key={p.id}>
-                        <div className="grow">
-                          <b>
-                            {p.plan} · {p.status}
-                          </b>
-                          <small>
-                            {p.start} – {p.end} · {p.daysRemaining} days
-                            remaining
-                          </small>
-                        </div>
-                        {p.state === "accepted" && (
-                          <button
-                            className="chip"
-                            onClick={() =>
-                              write(
-                                "/cancel/" + p.id,
-                                "POST",
-                                {},
-                                "Subscription cancelled.",
-                              )
-                            }
-                          >
-                            Cancel subscription
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                    <button
-                      className="textbtn"
-                      onClick={() => {
-                        member(r.memberId);
-                        matched(r.name);
-                        set("Enrollment");
-                      }}
-                    >
-                      Request renewal
-                    </button>
-                    {role === "owner" && (
-                      <Form
-                        label="Assign trainer"
-                        submit={(f) =>
-                          write(
-                            "/assignment",
-                            "PUT",
-                            { user: r.user, trainer: field(f, "trainer") },
-                            "Trainer assigned.",
-                          )
-                        }
-                      >
-                        <label>
-                          Trainer
-                          <select
-                            aria-label="Trainer"
-                            name="trainer"
-                            defaultValue={r.trainer || ""}
-                            required
-                          >
-                            <option value="">Choose trainer</option>
-                            {data.staff
-                              .filter((s) => s.role === "trainer")
-                              .map((s) => (
-                                <option key={s.user} value={s.user}>
-                                  {s.name}
-                                </option>
-                              ))}
-                          </select>
-                        </label>
-                      </Form>
-                    )}
-                  </details>
-                ))}
+                          .toLowerCase()
+                          .includes(query.toLowerCase()),
+                      )
+                      .map((r) => {
+                        const period =
+                          r.periods.find((p) => p.status === "active") ||
+                          r.periods.at(-1);
+                        return (
+                          <tr key={r._id}>
+                            <td>
+                              <details className="foot" key={r._id}>
+                                <summary>
+                                  {r.name} · {r.gymMemberId || r.memberId}
+                                </summary>
+                                {["diet", "workout"].map((kind) => {
+                                  const assigned = data.assignments?.find(
+                                    (a) => a.user === r.user && a.kind === kind,
+                                  );
+                                  return (
+                                    assigned && (
+                                      <p key={kind}>
+                                        Assigned {kind}: {assigned.name} ·{" "}
+                                        {assigned.effective}
+                                      </p>
+                                    )
+                                  );
+                                })}
+                                {r.periods.map((p) => (
+                                  <div className="row" key={p.id}>
+                                    <div className="grow">
+                                      <p>
+                                        {p.fullName} {p.phone} {p.details}
+                                      </p>
+                                      <b>
+                                        {p.plan} · {p.status}
+                                      </b>
+                                      <small>
+                                        {p.start} – {p.end} · {p.daysRemaining}{" "}
+                                        days remaining
+                                      </small>
+                                    </div>
+                                    {p.state === "accepted" && (
+                                      <button
+                                        className="chip"
+                                        onClick={() =>
+                                          write(
+                                            "/cancel/" + p.id,
+                                            "POST",
+                                            {},
+                                            "Subscription cancelled.",
+                                          )
+                                        }
+                                      >
+                                        Cancel subscription
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                                <button
+                                  className="textbtn"
+                                  onClick={() => {
+                                    member(r.memberId);
+                                    matched(r.name);
+                                    set("Enrollment");
+                                  }}
+                                >
+                                  Request renewal
+                                </button>
+                                {role === "owner" && (
+                                  <Form
+                                    label="Assign trainer"
+                                    submit={(f) =>
+                                      write(
+                                        "/assignment",
+                                        "PUT",
+                                        {
+                                          user: r.user,
+                                          trainer: field(f, "trainer"),
+                                        },
+                                        "Trainer assigned.",
+                                      )
+                                    }
+                                  >
+                                    <label>
+                                      Trainer
+                                      <select
+                                        aria-label="Trainer"
+                                        name="trainer"
+                                        defaultValue={r.trainer || ""}
+                                        required
+                                      >
+                                        <option value="">Choose trainer</option>
+                                        {data.staff
+                                          .filter((s) => s.role === "trainer")
+                                          .map((s) => (
+                                            <option key={s.user} value={s.user}>
+                                              {s.name}
+                                            </option>
+                                          ))}
+                                      </select>
+                                    </label>
+                                  </Form>
+                                )}
+                              </details>
+                            </td>
+                            <td>
+                              {period?.phone}
+                              <br />
+                              {r.city}
+                            </td>
+                            <td>
+                              {period?.plan}
+                              <br />
+                              {period?.duration} {period?.unit}
+                            </td>
+                            <td>{period?.start}</td>
+                            <td>{period?.end}</td>
+                            <td>{period?.daysRemaining}</td>
+                            <td>{period?.status}</td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
               {!data.rows.length && <Empty>No enrollments yet.</Empty>}
             </section>
           )}
@@ -883,42 +960,14 @@ function Workspace({
           {tab === "Listing" && role === "owner" && (
             <section className="card">
               <p className="eyebrow">{data.gym.status} listing</p>
-              <OfferEditor gym={data.gym} write={write} />
+
               <Listing
                 gym={data.gym}
                 save={(b) =>
                   write("/profile", "PUT", b, "Listing submitted for approval.")
                 }
               />
-              <label className="field">
-                Gym photo
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file)
-                      act(async () => {
-                        const r = await api<{ upload: string; url: string }>(
-                          base + "/photo",
-                          "POST",
-                          { type: file.type },
-                        );
-                        const upload = await fetch(r.upload, {
-                          method: "PUT",
-                          body: file,
-                          headers: { "Content-Type": file.type },
-                        });
-                        if (!upload.ok)
-                          throw Error("Upload failed. Retry the photo.");
-                        await api(base + "/photo/confirm", "POST", {
-                          url: r.url,
-                        });
-                        await reload();
-                      }, "Photo submitted.");
-                  }}
-                />
-              </label>
+              <GymImages key={data.gym._id} gym={data.gym} reload={reload} />
             </section>
           )}
         </>

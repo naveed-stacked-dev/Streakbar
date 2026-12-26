@@ -1,4 +1,5 @@
 export type Person = {
+  phone?: string;
   audit?: Audit[];
   _id: string;
   name: string;
@@ -17,6 +18,7 @@ export type Staff = {
 };
 export type Audit = { actor: string; at: string; action: string };
 export type Offer = {
+  description?: string;
   id: string;
   name: string;
   duration: number;
@@ -26,6 +28,7 @@ export type Offer = {
   archived: boolean;
 };
 export type Gym = {
+  bio?: string;
   offers?: Offer[];
   pin?: { latitude: number; longitude: number };
   _id: string;
@@ -37,6 +40,9 @@ export type Gym = {
   contact: string;
   amenities: string[];
   photos: string[];
+  logoUrl?: string;
+  bannerUrl?: string;
+  ambiencePhotos?: string[];
   plans: string[];
   zone: string;
   status: string;
@@ -45,6 +51,10 @@ export type Gym = {
   audit: Audit[];
 };
 export type Period = {
+  phone?: string;
+  duration?: number;
+  unit?: string;
+  fullName?: string;
   id: string;
   plan: string;
   start: string;
@@ -55,6 +65,7 @@ export type Period = {
   details: string;
 };
 export type Link = {
+  city?: string;
   gymMemberId?: string;
   _id: string;
   gym: string;

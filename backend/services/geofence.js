@@ -28,6 +28,6 @@ function verifyPosition(pin, reported, now = Date.now()) {
       Math.cos(rad(fix.data.latitude)) *
       Math.sin(rad(pin.longitude - fix.data.longitude) / 2) ** 2;
   if (6371008.8 * 2 * Math.asin(Math.sqrt(Math.min(1, a))) > 1000 + 1e-9)
-    fail(403, "Move within 1 km of the gym and scan again.");
+    fail(403, "Move within 1 km of this location and scan again.");
 }
 module.exports = { verifyPosition };

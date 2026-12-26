@@ -13,8 +13,10 @@ import {
   Search,
 } from "lucide-react";
 import { AssignedPlans } from "./shared/Templates";
+import DietPlans from "./DietPlans";
 import Analytics from "./Analytics";
 import Notifications from "./shared/Notifications";
+import Pin from "./SharedPin";
 import Discovery from "./Discovery";
 import Calendar from "./Calendar";
 import { TodayList, Planner } from "./Workout";
@@ -66,7 +68,7 @@ function Clubs({ gyms, open }: { gyms: Gym[]; open: (g: Gym) => void }) {
           onClick={() => open(g)}
         >
           <img
-            src={g.photos[0] || "/photos/club.jpg"}
+            src={g.bannerUrl || g.photos[0] || "/photos/club.jpg"}
             alt={g.name + " training floor"}
           />
           <div className="grow">
@@ -82,7 +84,15 @@ function Clubs({ gyms, open }: { gyms: Gym[]; open: (g: Gym) => void }) {
     </div>
   );
 }
-function Membership({ m, act }: { m: Me; act: Action }) {
+function Membership({
+  m,
+  act,
+  openGym,
+}: {
+  m: Me;
+  act: Action;
+  openGym: (id: string) => void;
+}) {
   return (
     <div className="stack">
       {m.links.length === 0 && (
@@ -94,7 +104,11 @@ function Membership({ m, act }: { m: Me; act: Action }) {
       )}
       {m.links.map((l) => (
         <section className="card" key={l._id}>
-          <h2>{l.gymName}</h2>
+          <h2>
+            <button className="textbtn" onClick={() => openGym(l.gym)}>
+              {l.gymName}
+            </button>
+          </h2>
           {l.gymMemberId && <p>Gym member ID {l.gymMemberId}</p>}
           {l.periods.map((p) => (
             <div className="row" key={p.id}>
@@ -161,13 +175,31 @@ export default function Home() {
     window.addEventListener("popstate", syncDetail);
     return () => window.removeEventListener("popstate", syncDetail);
   }, []);
-  const selected = gyms.find((gym) => gym._id === detailId);
-  function open(gym: Gym | null) {
+  const [profile, setProfile] = useState<Gym | null>(null);
+  const selected =
+    gyms.find((gym) => gym._id === detailId) ||
+    (profile?._id === detailId ? profile : null);
+  useEffect(() => {
+    if (!userId || !detailId || gyms.some((g) => g._id === detailId)) return;
+    let live = true;
+    api<Gym>("/gym-profile/" + encodeURIComponent(detailId))
+      .then((g) => {
+        if (live) setProfile(g);
+      })
+      .catch((e) => {
+        if (live) err(e.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [userId, detailId, gyms]);
+  function open(gym: Gym | string | null) {
     const url = new URL(window.location.href);
-    if (gym) url.searchParams.set("gym", gym._id);
+    const id = typeof gym === "string" ? gym : gym?._id;
+    if (id) url.searchParams.set("gym", id);
     else url.searchParams.delete("gym");
     window.history.pushState({}, "", url);
-    setDetailId(gym?._id || "");
+    setDetailId(id || "");
     set("Discover gyms");
     window.scrollTo(0, 0);
   }
@@ -205,7 +237,13 @@ export default function Home() {
             ? "Training overview"
             : groups.find((g) => g[1].includes(page))?.[0] || "Workspace"
         }
-        title={selected ? selected.name : page === "Today" ? "Today’s dashboard" : page}
+        title={
+          selected
+            ? selected.name
+            : page === "Today"
+              ? "Today’s dashboard"
+              : page
+        }
       >
         {page === "Today" && (
           <span className="date">
@@ -263,8 +301,10 @@ export default function Home() {
           {!near.length && (
             <Empty>{problem || "No approved gyms in your city yet."}</Empty>
           )}
+          <DietPlans act={act} overview={m.day} />
           {activeDiet && (
             <section className="card foot">
+              <DietCard d={activeDiet} />
               <div className="between">
                 <h2>Your diet plan</h2>
                 <button className="textbtn" onClick={() => set("Diet plans")}>
@@ -314,28 +354,27 @@ export default function Home() {
               {copied ? "Copied" : "Copy ID"}
             </button>
           </div>
-          <Membership m={m} act={act} />
+          <Membership m={m} act={act} openGym={open} />
         </>
       )}
       {page === "Diet plans" && (
         <div className="stack">
-          {m.diets.map((d, i) => (
-            <section key={d._id} className="card">
-              <p className="eyebrow">
-                {d._id === activeDiet?._id
-                  ? "Current plan"
-                  : d.effective > m.day
-                    ? "Upcoming"
-                    : "Plan history"}
-              </p>
-              <h2>Diet plan {m.diets.length - i}</h2>
-              <p>{m.links.find((l) => l.gym === d.gym)?.gymName}</p>
-              <DietCard d={d} />
-            </section>
-          ))}
-          {!m.diets.length && (
-            <Empty>Your trainer’s published plans will appear here.</Empty>
-          )}
+          <DietPlans act={act} hasLegacy={!!m.diets.length}>
+            {m.diets.map((d, i) => (
+              <section key={d._id} className="card">
+                <p className="eyebrow">
+                  {d._id === activeDiet?._id
+                    ? "Current plan"
+                    : d.effective > m.day
+                      ? "Upcoming"
+                      : "Plan history"}
+                </p>
+                <h2>Diet plan {m.diets.length - i}</h2>
+                <p>{m.links.find((l) => l.gym === d.gym)?.gymName}</p>
+                <DietCard d={d} />
+              </section>
+            ))}
+          </DietPlans>
         </div>
       )}
       {page === "Discover gyms" && !selected && (
@@ -393,7 +432,18 @@ export default function Home() {
               act(() => api("/account", "PUT", Object.fromEntries(f)))
             }
           >
-            <Field name="name" label="Name" value={m.user.name} />
+            <Field name="name" label="Full name" value={m.user.name} />
+            <label>
+              Email
+              <input type="email" value={m.user.email} readOnly />
+            </label>
+            <Field
+              name="phone"
+              label="Phone number"
+              type="tel"
+              value={m.user.phone}
+              required={false}
+            />
             <Field name="city" label="City" value={m.user.city} />
             <Field name="zone" label="Timezone" value={m.user.zone} />
           </Form>
@@ -410,12 +460,17 @@ export default function Home() {
               label="Create personal QR"
               submit={(f) =>
                 act(
-                  () => api("/locations", "POST", Object.fromEntries(f)),
+                  () =>
+                    api("/locations", "POST", {
+                      ...Object.fromEntries(f),
+                      pin: JSON.parse(String(f.get("pin") || "null")),
+                    }),
                   "Personal QR ready.",
                 )
               }
             >
               <Field name="name" label="Location name" />
+              <Pin />
               <Field
                 name="zone"
                 label="Location timezone"
@@ -452,32 +507,85 @@ export default function Home() {
       )}
       {selected && (
         <section className="card gymDetail">
-          <button className="secondary" onClick={() => open(null)}>Back to directory</button>
-          <img
-            className="photo"
-            src={selected.photos[0] || "/photos/club.jpg"}
-            alt={selected.name}
-          />
+          <button className="secondary" onClick={() => open(null)}>
+            Back to directory
+          </button>
+          <div className="gymProfileBanner">
+            <img
+              className="photo"
+              src={
+                selected.bannerUrl || selected.photos[0] || "/photos/club.jpg"
+              }
+              alt={selected.name + " banner"}
+            />
+            {selected.logoUrl && (
+              <img
+                className="gymProfileLogo"
+                src={selected.logoUrl}
+                alt={selected.name + " logo"}
+              />
+            )}
+          </div>
           <div className="detail">
+            {selected.bio && <p>{selected.bio}</p>}
+            <Discovery gyms={[selected]} open={open} profile />
             <p className="eyebrow">
               {selected.demo ? "Hyderabad demo gym" : "Approved gym"}
             </p>
             <p>
               {selected.address}, {selected.city}
             </p>
-            {selected.hours && <p><b>Opening hours</b><br />{selected.hours}</p>}
-            {selected.contact && <p><b>Contact</b><br />{selected.contact}</p>}
+            {selected.hours && (
+              <p>
+                <b>Opening hours</b>
+                <br />
+                {selected.hours}
+              </p>
+            )}
+            {selected.contact && (
+              <p>
+                <b>Contact</b>
+                <br />
+                {selected.contact}
+              </p>
+            )}
             <p>{selected.amenities.join(" · ")}</p>
             <h3>Available plans</h3>
             {selected.plans.map((p) => (
               <p key={p}>{p}</p>
             ))}
           </div>
+          {!!(
+            selected.photos.length > 1 || selected.ambiencePhotos?.length
+          ) && (
+            <section className="foot">
+              <h2>Gym ambience</h2>
+              <div className="gymGallery">
+                {[
+                  ...new Set([
+                    ...selected.photos.slice(1),
+                    ...(selected.ambiencePhotos || []),
+                  ]),
+                ].map((src, index) => (
+                  <a href={src} key={src} target="_blank" rel="noreferrer">
+                    <img
+                      loading="lazy"
+                      alt={`${selected.name} ambience photo ${index + 1}`}
+                      src={src}
+                    />
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
         </section>
       )}
       {qr && (
         <Modal title={qr.name} close={() => show(null)}>
           <Qr code={qr.token} />
+          <p>
+            Attendance code <strong>{qr.token}</strong>
+          </p>
           <p className="muted">
             Personal check-in · Display with the facility’s permission.
           </p>

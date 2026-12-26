@@ -118,49 +118,7 @@ router.put(
     res.json({ ok: true });
   }),
 );
-router.post(
-  "/:g/photo",
-  owner,
-  wrap(async (req, res) => {
-    if (!process.env.S3_BUCKET || !process.env.CLOUDFRONT_URL)
-      fail(503, "Photo storage is not configured.");
-    const { S3Client, PutObjectCommand } = require("@aws-sdk/client-s3"),
-      { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
-    const type = z
-        .enum(["image/jpeg", "image/png", "image/webp"])
-        .parse(req.body.type),
-      key = "gyms/" + req.gym.id + "/" + crypto.randomUUID();
-    res.json({
-      upload: await getSignedUrl(
-        new S3Client({ region: process.env.AWS_REGION }),
-        new PutObjectCommand({
-          Bucket: process.env.S3_BUCKET,
-          Key: key,
-          ContentType: type,
-        }),
-        { expiresIn: 120 },
-      ),
-      url: process.env.CLOUDFRONT_URL + "/" + key,
-    });
-  }),
-);
-router.post(
-  "/:g/photo/confirm",
-  owner,
-  wrap(async (req, res) => {
-    const url = z.string().url().parse(req.body.url);
-    if (
-      !process.env.CLOUDFRONT_URL ||
-      !url.startsWith(process.env.CLOUDFRONT_URL + "/gyms/" + req.gym.id + "/")
-    )
-      fail(400, "Invalid photo.");
-    await Gym.updateOne(
-      { _id: req.gym.id },
-      { $addToSet: { photos: url }, $set: { status: "pending" } },
-    );
-    res.json({ ok: true });
-  }),
-);
+router.use("/:g/photo", owner, require("./gymPhotos"));
 router.post(
   "/:g/staff",
   permit("staff"),
@@ -216,12 +174,13 @@ router.get(
   wrap(async (req, res) => {
     const u = await User.findOne({
       memberId: str.parse(req.query.memberId),
-    }).select("name memberId -_id");
+    }).select("name phone memberId -_id");
     if (!u) fail(404, "No account matches that member ID.");
     res.json(u);
   }),
 );
 const offer = z.object({
+  description: z.string().max(1500).optional(),
   name: str,
   price: z.number().nonnegative().max(1e8),
   currency: z.string().regex(/^[A-Z]{3}$/),
@@ -322,7 +281,7 @@ router.post(
   "/:g/qr",
   desk,
   wrap(async (req, res) => {
-    const code = "gym-" + crypto.randomBytes(24).toString("hex");
+    const code = "gym-" + crypto.randomBytes(5).toString("hex").toUpperCase();
     await cache.set("streakbar:scan:" + code, req.gym.id, 45);
     res.json({ code, seconds: 45 });
   }),

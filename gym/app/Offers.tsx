@@ -3,7 +3,15 @@ import { useEffect, useState } from "react";
 import { Form, Field } from "./shared/UI";
 import { api } from "./shared/api";
 import type { Gym } from "./shared/types";
-export function EnrollmentFields({ gym }: { gym: Gym }) {
+export function EnrollmentFields({
+  gym,
+  name,
+  phone,
+}: {
+  gym: Gym;
+  name?: string;
+  phone?: string;
+}) {
   const plans = (gym.offers || []).filter((p) => !p.archived),
     [id, select] = useState(plans[0]?.id || ""),
     [start, date] = useState(""),
@@ -27,8 +35,8 @@ export function EnrollmentFields({ gym }: { gym: Gym }) {
   }, [gym._id, id, start]);
   return (
     <>
-      <Field name="fullName" label="Enrollment full name" />
-      <Field name="phone" type="tel" label="Enrollment phone" />
+      <Field name="fullName" label="Enrollment full name" value={name} />
+      <Field name="phone" type="tel" label="Enrollment phone" value={phone} />
       <label>
         Plan
         <select
@@ -57,7 +65,9 @@ export function EnrollmentFields({ gym }: { gym: Gym }) {
           onChange={(e) => date(e.target.value)}
         />
       </label>
-      <p aria-live="polite">Inclusive end date {end || "—"}</p>
+      <p className="pill" aria-live="polite">
+        <strong>Inclusive end date {end || "—"}</strong>
+      </p>
     </>
   );
 }
@@ -78,6 +88,22 @@ export function OfferEditor({
   return (
     <section>
       <h2>Membership plans</h2>
+      {gym.offers?.map((p) => (
+        <div className="row" key={p.id}>
+          <div className="grow">
+            <b>{p.name}</b>
+            <small>
+              {p.duration} {p.unit} · {p.currency} {p.price} ·{" "}
+              {p.archived ? "Inactive" : "Active"}
+            </small>
+            {p.description}
+          </div>
+          <button onClick={() => select(p.id)}>Edit</button>
+        </div>
+      ))}
+      <button className="primary" onClick={() => select("")}>
+        + Create Plan
+      </button>
       <label>
         Edit plan
         <select value={id} onChange={(e) => select(e.target.value)}>
@@ -106,6 +132,12 @@ export function OfferEditor({
           )
         }
       >
+        <Field
+          name="description"
+          label="Description"
+          value={plan?.description}
+          required={false}
+        />
         <Field name="name" label="Plan name" value={plan?.name} />
         <label>
           Price

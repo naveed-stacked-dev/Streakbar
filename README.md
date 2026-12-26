@@ -71,7 +71,9 @@ The Veedly sibling checkout was inspected read-only. This implementation follows
 
 MongoDB holds membership periods, attendance, diet versions, checklists, grants and operational audit history. Conditional single-document updates protect enrollment transitions. Unique attendance and snapshot indexes are initialized before the API listens. Redis stores counters and expiring gym scan references. Development uses an in-process fallback when `REDIS_URL` is empty. Production requires Redis.
 
-For photo uploads configure `S3_BUCKET`, `AWS_REGION` and `CLOUDFRONT_URL` without a trailing slash. Use an EC2 instance role restricted to the gym bucket, private S3 origin access through CloudFront, and bucket CORS allowing signed PUT requests from the gym portal. Uploads use gym-scoped object keys. Local demo photographs work without AWS.
+Gym owners can publish a profile logo, a banner, and up to 20 ambience photos from Listing. The gym portal requests a short-lived signed PUT, uploads directly to S3, and confirms the object with the API before it appears on the profile. Existing photos still supply the banner and gallery for older listings.
+
+Configure `S3_BUCKET`, `AWS_REGION` and `CLOUDFRONT_URL` on the Streakbar API. Use a role with `s3:PutObject` and `s3:GetObject` for `gyms/*` and allow CloudFront to read that prefix from the private S3 origin. The bucket CORS rule must allow `PUT` from the gym portal origin with the `Content-Type` and `If-None-Match` headers. Local demo photos load without AWS. Photo-only edits publish to the existing listing while its approval status controls discovery.
 
 ## Verification
 

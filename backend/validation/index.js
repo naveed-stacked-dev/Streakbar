@@ -33,6 +33,7 @@ const item = z.object({
   minutes: z.number().int().min(1).max(1440).optional(),
 });
 const profile = z.object({
+  bio: z.string().max(2000).optional(),
   pin: z
     .object({
       latitude: z.number().min(-90).max(90),

@@ -45,6 +45,7 @@ const period = new Schema(
   { _id: false },
 );
 const User = model("User", {
+  phone: String,
   name: String,
   email: { type: String, unique: true },
   password: { type: String, select: false },
@@ -55,7 +56,13 @@ const User = model("User", {
   admin: Boolean,
   demo: Boolean,
 });
+const LocationPermission = model(
+  "LocationPermission",
+  { user: String, browserId: String, choice: String },
+  [[{ user: 1, browserId: 1 }, { unique: true }]],
+);
 const Gym = model("Gym", {
+  bio: String,
   pin: { latitude: Number, longitude: Number },
   name: String,
   city: String,
@@ -65,6 +72,9 @@ const Gym = model("Gym", {
   contact: String,
   amenities: [String],
   photos: [String],
+  logoUrl: String,
+  bannerUrl: String,
+  ambiencePhotos: [String],
   zone: String,
   status: String,
   demo: Boolean,
@@ -80,6 +90,7 @@ const Gym = model("Gym", {
       duration: Number,
       unit: String,
       archived: Boolean,
+      description: String,
     },
   ],
   invites: [{ _id: false, user: String, role: String }],
@@ -124,6 +135,7 @@ const Visit = model(
   [[{ user: 1, place: 1, date: 1 }, { unique: true }]],
 );
 const Location = model("Location", {
+  pin: { latitude: Number, longitude: Number },
   user: String,
   name: String,
   zone: String,
@@ -175,7 +187,23 @@ const Notice = model(
     [{ expires: 1 }, { expireAfterSeconds: 0 }],
   ],
 );
+const GymPhotoUpload = model(
+  "GymPhotoUpload",
+  {
+    gym: String,
+    owner: String,
+    slot: String,
+    key: String,
+    mimeType: String,
+    sizeBytes: Number,
+    previousUrl: String,
+    completedUrl: String,
+    expires: Date,
+  },
+  [[{ expires: 1 }, { expireAfterSeconds: 0 }]],
+);
 const Template = model("Template", {
+  user: String,
   gym: String,
   content: Schema.Types.Mixed,
 });
@@ -197,6 +225,8 @@ const Assignment = model(
   ],
 );
 module.exports = {
+  LocationPermission,
+  GymPhotoUpload,
   Template,
   Assignment,
   Notice,

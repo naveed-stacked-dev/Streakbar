@@ -135,6 +135,16 @@ export default function Scanner({
               Scan again
             </button>
           )}
+          <label className="field">
+            Attendance code
+            <input
+              value={code}
+              onChange={(e) => {
+                start(false);
+                set(e.target.value.trim());
+              }}
+            />
+          </label>
           {error && (
             <p role="alert" className="error">
               {error}
@@ -146,6 +156,18 @@ export default function Scanner({
               submit={async () => {
                 let label = "";
                 try {
+                  fix.current = await new Promise<GeolocationPosition>(
+                    (resolve, reject) =>
+                      navigator.geolocation.getCurrentPosition(
+                        resolve,
+                        reject,
+                        {
+                          enableHighAccuracy: true,
+                          timeout: 15000,
+                          maximumAge: 0,
+                        },
+                      ),
+                  );
                   const v = await api<Visit>("/scan", "POST", {
                     code,
                     fix: fix.current && {
@@ -174,7 +196,7 @@ export default function Scanner({
                 }
               }}
             >
-              <p>QR detected. Confirm your visit.</p>
+              <p>Confirm your visit at this location.</p>
             </Form>
           )}
         </>

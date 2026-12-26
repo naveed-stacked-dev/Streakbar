@@ -1,9 +1,10 @@
 ﻿"use client";
 import { useState, useEffect } from "react";
 import { api, field, library } from "./api";
+import { DietFields, PlanStats, type DietContent } from "./DietEditor";
 import { Form, Field } from "./UI";
 import type { Item, Me, Action } from "./types";
-type Content = {
+type Content = DietContent & {
   name: string;
   description: string;
   kind: "diet" | "workout";
@@ -26,6 +27,7 @@ export function Templates({ gym }: { gym: string }) {
       assignments: Assigned[];
     }>(),
     [id, select] = useState(""),
+    [opened, open] = useState(false),
     [kind, type] = useState("diet"),
     [error, err] = useState("");
   const t = data?.templates.find((t) => t._id === id)?.content;
@@ -39,174 +41,235 @@ export function Templates({ gym }: { gym: string }) {
       await api(url, method, b);
       load(await api(path));
       err("Saved.");
+      return true;
     } catch (e) {
       err((e as Error).message);
+      return false;
     }
   }
   return (
     <section className="card">
-      <h2>Plan templates</h2>
-      <select
-        aria-label="Edit template"
-        value={id}
-        onChange={(e) => {
-          select(e.target.value);
-          type(
-            data?.templates.find((t) => t._id === e.target.value)?.content
-              .kind || "diet",
-          );
-        }}
-      >
-        <option value="">New template</option>
-        {data?.templates.map((t) => (
-          <option key={t._id} value={t._id}>
-            {t.content.name} · {t.content.status}
-          </option>
-        ))}
-      </select>
-      <Form
-        key={id}
-        label="Save template"
-        submit={async (f) => {
-          const lines = (k: string) =>
-            field(f, k)
-              .split("\n")
-              .map((s) => s.trim())
-              .filter(Boolean);
-          const schedule = Array.from({ length: 7 }, (_, day) => ({
-            day,
-            items: lines("schedule")
-              .filter((s) => Number(s.split("|")[0]) === day)
-              .map((s) => {
-                const [, name, sets, reps, minutes] = s
-                  .split("|")
-                  .map((v) => v.trim());
-                return {
-                  name,
-                  sets: sets ? Number(sets) : undefined,
-                  reps: reps ? Number(reps) : undefined,
-                  minutes: minutes ? Number(minutes) : undefined,
-                };
-              }),
-          }));
-          await save(path + (id ? "/" + id : ""), id ? "PUT" : "POST", {
-            ...Object.fromEntries(f),
-            kind,
-            goals: f.getAll("goals"),
-            meals: lines("meals").map((s) => {
-              const [name, portion] = s.split("|");
-              return { name, portion };
-            }),
-            schedule,
-            difficulty: field(f, "difficulty") || "beginner",
-            focus: field(f, "focus") || "both",
-          });
-        }}
-      >
-        <label>
-          Type
-          <select value={kind} onChange={(e) => type(e.target.value)}>
-            <option>diet</option>
-            <option>workout</option>
-          </select>
-        </label>
-        <Field name="name" label="Name" value={t?.name} />
-        <Field name="description" label="Description" value={t?.description} />
-        <Field
-          name="weight"
-          label="Weight category or range"
-          value={t?.weight}
-        />
-        <label>
-          Goals
-          <select name="goals" multiple defaultValue={t?.goals}>
-            {["bulk", "lean", "weight loss"].map((x) => (
-              <option key={x}>{x}</option>
+      <h2>Diet plans and workout templates</h2>
+      {!opened && (
+        <>
+          {!data && !error && <p role="status">Loading plans?</p>}
+          {data && !data.templates.length && (
+            <p>Create your first reusable plan.</p>
+          )}
+          <div className="grid2">
+            {data?.templates.map((p) => (
+              <article key={p._id} className="card">
+                <h3>{p.content.name}</h3>
+                {p.content.kind === "workout" && (
+                  <p>
+                    {p.content.goal || p.content.goals.join(", ")} ·{" "}
+                    {p.content.dietType || p.content.kind}
+                  </p>
+                )}
+                <p>{p.content.description}</p>
+                {p.content.kind === "diet" && <PlanStats plan={p.content} />}
+                <button
+                  className="textbtn"
+                  onClick={() => {
+                    open(true);
+                    select(p._id);
+                    type(p.content.kind);
+                  }}
+                >
+                  Edit / assign
+                </button>
+              </article>
             ))}
-          </select>
-        </label>
-        {kind === "diet" ? (
-          <label>
-            Meals (meal | portion per line)
-            <textarea
-              required
-              name="meals"
-              defaultValue={t?.meals
-                .map((m) => m.name + " | " + m.portion)
-                .join("\n")}
-            />
-          </label>
-        ) : (
-          <>
+          </div>
+          <button
+            className="primary"
+            onClick={() => {
+              open(true);
+              select("");
+              type("diet");
+            }}
+          >
+            + Create Diet Plan
+          </button>
+        </>
+      )}
+      {opened && (
+        <>
+          <button
+            onClick={() => {
+              if (confirm("Discard unsaved changes and return to plans?"))
+                open(false);
+            }}
+          >
+            Back to plans
+          </button>
+          <Form
+            key={id}
+            label="Save template"
+            submit={async (f) => {
+              const lines = (k: string) =>
+                field(f, k)
+                  .split("\n")
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+              const schedule = Array.from({ length: 7 }, (_, day) => ({
+                day,
+                items: lines("schedule")
+                  .filter((s) => Number(s.split("|")[0]) === day)
+                  .map((s) => {
+                    const [, name, sets, reps, minutes] = s
+                      .split("|")
+                      .map((v) => v.trim());
+                    return {
+                      name,
+                      sets: sets ? Number(sets) : undefined,
+                      reps: reps ? Number(reps) : undefined,
+                      minutes: minutes ? Number(minutes) : undefined,
+                    };
+                  }),
+              }));
+              const saved = await save(
+                path + (id ? "/" + id : ""),
+                id ? "PUT" : "POST",
+                {
+                  ...Object.fromEntries(f),
+                  weight: field(f, "weight") || "All",
+                  kind,
+                  goals: f.getAll("goals"),
+                  dailyTargets:
+                    kind === "diet"
+                      ? JSON.parse(String(f.get("dailyTargets")))
+                      : undefined,
+                  meals:
+                    kind === "diet"
+                      ? JSON.parse(String(f.get("foodRows")))
+                      : [],
+                  schedule,
+                  difficulty: field(f, "difficulty") || "beginner",
+                  focus: field(f, "focus") || "both",
+                },
+              );
+              if (saved) open(false);
+            }}
+          >
             <label>
-              Difficulty
-              <select name="difficulty" defaultValue={t?.difficulty}>
-                {["beginner", "intermediate", "advanced"].map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
+              Type
+              <select value={kind} onChange={(e) => type(e.target.value)}>
+                <option>diet</option>
+                <option>workout</option>
               </select>
             </label>
-            <label>
-              Focus
-              <select name="focus" defaultValue={t?.focus}>
-                {["cardio", "strength", "both"].map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-              </select>
-            </label>
-            <details>
-              <summary>Exercise library</summary>
-              {library.join(", ")}
-            </details>
-            <label>
-              Schedule (weekday 0–6, Sunday first | exercise | sets | reps |
-              minutes)
-              <textarea
-                name="schedule"
-                required
-                defaultValue={t?.schedule
-                  .flatMap((d) =>
-                    d.items.map((i) =>
-                      [d.day, i.name, i.sets, i.reps, i.minutes].join(" | "),
-                    ),
-                  )
-                  .join("\n")}
+            <Field name="name" label="Name" value={t?.name} />
+            {kind === "workout" ? (
+              <>
+                <Field
+                  name="description"
+                  label="Description"
+                  value={t?.description}
+                />
+                <Field
+                  name="weight"
+                  label="Weight category or range"
+                  required={kind === "workout"}
+                  value={t?.weight}
+                />
+                <label>
+                  Goals
+                  <select name="goals" multiple defaultValue={t?.goals}>
+                    {["bulk", "lean", "weight loss"].map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            ) : (
+              <input
+                type="hidden"
+                name="description"
+                value={t?.description || ""}
               />
+            )}
+            {kind === "diet" ? (
+              <DietFields plan={t} />
+            ) : (
+              <>
+                <label>
+                  Difficulty
+                  <select name="difficulty" defaultValue={t?.difficulty}>
+                    {["beginner", "intermediate", "advanced"].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Focus
+                  <select name="focus" defaultValue={t?.focus}>
+                    {["cardio", "strength", "both"].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </label>
+                <details>
+                  <summary>Exercise library</summary>
+                  {library.join(", ")}
+                </details>
+                <label>
+                  Schedule (weekday 0–6, Sunday first | exercise | sets | reps |
+                  minutes)
+                  <textarea
+                    name="schedule"
+                    required
+                    defaultValue={t?.schedule
+                      .flatMap((d) =>
+                        d.items.map((i) =>
+                          [d.day, i.name, i.sets, i.reps, i.minutes].join(
+                            " | ",
+                          ),
+                        ),
+                      )
+                      .join("\n")}
+                  />
+                </label>
+              </>
+            )}
+            <label>
+              Notes
+              <textarea name="notes" defaultValue={t?.notes} />
             </label>
-          </>
-        )}
-        <label>
-          Notes
-          <textarea name="notes" defaultValue={t?.notes} />
-        </label>
-        <label>
-          Status
-          <select name="status" defaultValue={t?.status}>
-            {["draft", "published", "archived"].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </label>
-      </Form>
-      {t?.status === "published" && (
-        <Form
-          label="Assign template"
-          submit={(f) =>
-            save(path + "/" + id + "/assign", "POST", Object.fromEntries(f))
-          }
-        >
-          <label>
-            Member
-            <select name="user" required>
-              {data?.members.map((u) => (
-                <option key={u._id} value={u._id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Field name="effective" type="date" label="Effective date" />
-        </Form>
+            <label>
+              Status
+              <select
+                aria-label="Status"
+                name="status"
+                defaultValue={t?.status}
+              >
+                {["draft", "published", "archived"].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+          </Form>
+          {t?.status === "published" && (
+            <Form
+              label="Assign template"
+              submit={(f) =>
+                save(path + "/" + id + "/assign", "POST", Object.fromEntries(f))
+              }
+            >
+              <label>
+                Member
+                <select aria-label="Member" name="user" required>
+                  {data?.members.map((u) => (
+                    <option key={u._id} value={u._id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Field name="effective" type="date" label="Effective date" />
+            </Form>
+          )}
+        </>
       )}
       <h3>Assignments</h3>
       {data?.assignments.map((a) => (
@@ -220,6 +283,8 @@ export function Templates({ gym }: { gym: string }) {
   );
 }
 export function AssignedPlans({ m, act }: { m: Me; act: Action }) {
+  const weekday = new Date(m.day + "T12:00Z").getUTCDay();
+  const personalRest = !m.week.some((w) => w.day === weekday && w.items.length);
   const [rows, set] = useState<Assigned[]>([]),
     [error, err] = useState("");
   useEffect(() => {
@@ -245,23 +310,65 @@ export function AssignedPlans({ m, act }: { m: Me; act: Action }) {
               {v.name} · {v.portion}
             </p>
           ))}
-          {Array.from(new Set(a.content.schedule.map((d) => d.day))).sort().map((day) =>
-            a.content.schedule.filter((d) => d.day === day).flatMap((d) => d.items).map((i, index) => (
-              <div className="row" key={day + ":" + index}>
-                <div className="grow"><small>{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day]}</small>
-                  <b>{i.name}</b>
-                  <small>{[i.sets && i.sets + " sets", i.reps && i.reps + " reps", i.minutes && i.minutes + " min"].filter(Boolean).join(" · ")}</small>
-                </div>
-                <button className="textbtn" onClick={() => act(() => api("/today", "POST", {
-                  ...i, assignment: a._id, plannerDay: day, index,
-                }), "Added to Today.")}>Add to Today</button>
-              </div>
-            ))
-          )}
-          {a.content.kind === "workout" && !a.content.schedule.some((d) =>
-            d.day === new Date(m.day + "T12:00Z").getUTCDay() && d.items.length > 0
-          ) && <p>No assigned workout scheduled for today.</p>}
+          {Array.from(new Set(a.content.schedule.map((d) => d.day)))
+            .sort()
+            .map((day) =>
+              a.content.schedule
+                .filter((d) => d.day === day)
+                .flatMap((d) => d.items)
+                .map((i, index) => (
+                  <div className="row" key={day + ":" + index}>
+                    <div className="grow">
+                      <small>
+                        {
+                          [
+                            "Sunday",
+                            "Monday",
+                            "Tuesday",
+                            "Wednesday",
+                            "Thursday",
+                            "Friday",
+                            "Saturday",
+                          ][day]
+                        }
+                      </small>
+                      <b>{i.name}</b>
+                      <small>
+                        {[
+                          i.sets && i.sets + " sets",
+                          i.reps && i.reps + " reps",
+                          i.minutes && i.minutes + " min",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                    </div>
+                    <button
+                      className="textbtn"
+                      onClick={() =>
+                        act(
+                          () =>
+                            api("/today", "POST", {
+                              ...i,
+                              assignment: a._id,
+                              plannerDay: day,
+                              index,
+                            }),
+                          "Added to Today.",
+                        )
+                      }
+                    >
+                      Add to Today
+                    </button>
+                  </div>
+                )),
+            )}
+          {a.content.kind === "workout" &&
+            !a.content.schedule.some(
+              (d) => d.day === weekday && d.items.length > 0,
+            ) && <p>No assigned workout scheduled for today.</p>}
           <p>{a.content.notes}</p>
+          {m.session.source === a._id && <strong>Current Today source</strong>}
           {a.content.kind === "workout" && (
             <button
               className="secondary"
@@ -272,15 +379,16 @@ export function AssignedPlans({ m, act }: { m: Me; act: Action }) {
                 )
               }
             >
-              {m.session.source === a._id
-                ? "Current Today source"
-                : "Use for Today"}
+              Use assigned plan for Today
             </button>
           )}
         </section>
       ))}
       {!rows.length && <p>No effective gym assignments.</p>}
       <h2 className="foot">My plans</h2>
+      {personalRest && (
+        <p>Rest day · No personal exercises scheduled for today.</p>
+      )}
       <p>
         {!m.session.source || m.session.source === "personal"
           ? "Current Today source · Personal plan"
