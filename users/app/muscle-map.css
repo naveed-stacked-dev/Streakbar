@@ -39,7 +39,7 @@
   touch-action: manipulation;
 }
 .map-stage .preview {
-  fill: #ffac84;
+  fill: var(--orange);
 }
 .map-stage .picked {
   fill: var(--orange);

@@ -1,11 +1,20 @@
 ﻿"use client";
 import { useEffect, useRef, useState } from "react";
-import { LocateFixed } from "lucide-react";
+import {
+  ArrowUpRight,
+  LocateFixed,
+  MapPin,
+  RefreshCw,
+  AlertCircle,
+  Map as MapIcon,
+  List as ListIcon,
+} from "lucide-react";
 import type { Map as LeafletMap, LayerGroup } from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { mapLocation } from "./shared/mapLocation";
 import { gymMarkerOptions } from "./shared/gymMarker";
 import type { Gym } from "./shared/types";
+
 export default function Discovery({
   gyms,
   open,
@@ -30,6 +39,7 @@ export default function Discovery({
     [locationMessage, message] = useState("");
   const recenter = useRef(false);
   const [finding, setFinding] = useState(false);
+
   async function currentLocation() {
     setFinding(true);
     try {
@@ -44,14 +54,15 @@ export default function Discovery({
       setFinding(false);
     }
   }
+
   const [seed] = useState(() => Math.random().toString(36));
-  // Keep the random order stable across selections and filter changes.
   function rank(key: string) {
     let hash = 0;
     for (const ch of key + seed)
       hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
     return hash >>> 0;
   }
+
   useEffect(() => {
     if (profile) return;
     let live = true;
@@ -67,6 +78,7 @@ export default function Discovery({
       live = false;
     };
   }, [profile]);
+
   function distance(g: Gym) {
     if (
       !gps ||
@@ -83,6 +95,7 @@ export default function Discovery({
         Math.sin(rad(g.pin.longitude - gps.longitude) / 2) ** 2;
     return 12742 * Math.asin(Math.min(1, Math.sqrt(a)));
   }
+
   const chosen = gyms.find((g) => g._id === id),
     pins = gyms.filter(
       (g) =>
@@ -103,6 +116,7 @@ export default function Discovery({
   const signature = JSON.stringify(
     pins.map((g) => [g._id, g.name, g.pin!.latitude, g.pin!.longitude]),
   );
+
   useEffect(() => {
     if (!ready || !root.current) return;
     const highlight = () => {
@@ -117,6 +131,7 @@ export default function Discovery({
     observer.observe(root.current, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [id, ready]);
+
   useEffect(() => {
     let live = true;
     setReady(false);
@@ -143,6 +158,7 @@ export default function Discovery({
       map.current = null;
     };
   }, [retry]);
+
   useEffect(() => {
     if (!ready || !map.current || !layer.current) return;
     let live = true;
@@ -214,18 +230,29 @@ export default function Discovery({
       live = false;
     };
   }, [signature, view, ready, gps]);
+
   return (
-    <>
-      {locationMessage && <p role="status">{locationMessage}</p>}
+    <div className={profile ? "disc-profile-map" : "disc-wrap"}>
+      {locationMessage && (
+        <p role="status" className="disc-location-banner">
+          <AlertCircle size={15} />
+          <span>{locationMessage}</span>
+        </p>
+      )}
       {!profile && (
         <div className="mapSwitch" aria-label="Discovery view">
-          {["List", "Map"].map((v) => (
+          {[
+            { label: "List", Icon: ListIcon },
+            { label: "Map", Icon: MapIcon },
+          ].map(({ label, Icon }) => (
             <button
-              key={v}
-              aria-pressed={v === view}
-              onClick={() => setView(v)}
+              type="button"
+              key={label}
+              aria-pressed={label === view}
+              onClick={() => setView(label)}
             >
-              {v}
+              <Icon size={15} />
+              {label}
             </button>
           ))}
         </div>
@@ -233,46 +260,81 @@ export default function Discovery({
       <div className={profile ? "modeMap" : "discoveryLayout mode" + view}>
         {!profile && (
           <div className="discoveryList">
-            {ordered.map((g, index) => (
-              <div key={g._id}>
-                {index === 0 && (
-                  <h3>{nearest.length ? "Nearest to you" : "All gyms"}</h3>
-                )}
-                {index === nearest.length && index > 0 && <h3>More gyms</h3>}
-                <article
-                  className={
-                    "clubResult " + (chosen?._id === g._id ? "selected" : "")
-                  }
-                >
-                  <img
-                    alt=""
-                    src={g.bannerUrl || g.photos[0] || "/photos/club.jpg"}
-                  />
-                  <div>
-                    <button
-                      aria-pressed={id === g._id}
-                      onClick={() => {
-                        select(g._id);
-                        if (g.pin && pins.includes(g)) {
-                          setView("Map");
-                          map.current?.panTo([g.pin.latitude, g.pin.longitude]);
-                        }
-                      }}
-                    >
-                      {g.name}
-                    </button>
-                    <small>
-                      {g.locality} · {g.city}{" "}
-                      {Number.isFinite(distance(g)) &&
-                        " · " + distance(g).toFixed(1) + " km"}
-                    </small>
-                    <button className="textbtn" onClick={() => open(g)}>
-                      Gym details ↗
-                    </button>
-                  </div>
-                </article>
-              </div>
-            ))}
+            {ordered.map((g, index) => {
+              const dist = distance(g);
+              return (
+                <div key={g._id}>
+                  {index === 0 && (
+                    <h3 className="disc-group-head">
+                      {nearest.length ? "Nearest to you" : "All gyms"}
+                      <span className="sb-tabular">{ordered.length}</span>
+                    </h3>
+                  )}
+                  {index === nearest.length && index > 0 && (
+                    <h3 className="disc-group-head disc-group-more">More gyms</h3>
+                  )}
+                  <article
+                    className={
+                      "clubResult " + (chosen?._id === g._id ? "selected" : "")
+                    }
+                  >
+                    <img
+                      alt=""
+                      src={g.bannerUrl || g.photos[0] || "/photos/club.jpg"}
+                    />
+                    <div className="clubResult-body">
+                      <div className="clubResult-head">
+                        <button
+                          type="button"
+                          className="clubResult-name"
+                          aria-pressed={id === g._id}
+                          onClick={() => {
+                            select(g._id);
+                            if (g.pin && pins.includes(g)) {
+                              setView("Map");
+                              map.current?.panTo([
+                                g.pin.latitude,
+                                g.pin.longitude,
+                              ]);
+                            }
+                          }}
+                        >
+                          {g.name}
+                        </button>
+                        {Number.isFinite(dist) && (
+                          <span className="club-dist-pill sb-tabular">
+                            {dist.toFixed(1)} km
+                          </span>
+                        )}
+                      </div>
+                      <small className="clubResult-loc">
+                        <MapPin size={12} />
+                        {g.locality} · {g.city}
+                      </small>
+                      {g.amenities.length > 0 && (
+                        <div className="club-amenity-row">
+                          {g.amenities.slice(0, 3).map((a) => (
+                            <span key={a}>{a}</span>
+                          ))}
+                          {g.amenities.length > 3 && (
+                            <span className="is-more">
+                              +{g.amenities.length - 3}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        className="textbtn clubResult-cta"
+                        onClick={() => open(g)}
+                      >
+                        Gym details <ArrowUpRight size={14} />
+                      </button>
+                    </div>
+                  </article>
+                </div>
+              );
+            })}
           </div>
         )}
         <section className="mapPanel">
@@ -280,33 +342,54 @@ export default function Discovery({
             <div ref={root} className="mapCanvas" aria-label="Gym locations" />
             {!profile && (
               <button
+                type="button"
                 className="secondary centerMap"
                 disabled={!ready || finding}
                 onClick={currentLocation}
               >
-                <LocateFixed size={17} />
+                <LocateFixed size={16} />
                 {finding ? "Locating…" : "Current location"}
               </button>
             )}
           </div>
-          {!pins.length && <p>No saved locations for these results.</p>}
+          {!pins.length && (
+            <p className="map-empty-msg">No saved locations for these results.</p>
+          )}
           {error && (
-            <p role="status">
-              {error}{" "}
-              <button onClick={() => attempt((n) => n + 1)}>Retry map</button>
+            <p role="status" className="map-error-bar">
+              <AlertCircle size={15} />
+              <span>{error}</span>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => attempt((n) => n + 1)}
+              >
+                <RefreshCw size={13} />
+                Retry map
+              </button>
             </p>
           )}
           {chosen && !profile && (
             <div className="mapPreview">
-              <strong>{chosen.name}</strong>
-              <p>{chosen.address}</p>
-              <button className="textbtn" onClick={() => open(chosen)}>
-                View gym details ↗
+              <div className="mapPreview-info">
+                <strong>{chosen.name}</strong>
+                <p>
+                  <MapPin size={13} />
+                  {chosen.address}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="primary mapPreview-btn"
+                onClick={() => open(chosen)}
+              >
+                View gym details
+                <ArrowUpRight size={15} />
               </button>
             </div>
           )}
         </section>
       </div>
-    </>
+    </div>
   );
 }

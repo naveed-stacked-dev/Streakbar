@@ -32,7 +32,9 @@ const auth = wrap(async (req, res, next) => {
     req.sessionPortal = session.portal;
   }
   req.memberSession = claims.scope === "member";
-  req.user = await User.findById(claims.sub);
+  const account = User.findById(claims.sub);
+  if (req.path === "/me") account.select("+heightCm +weightKg +gender");
+  req.user = await account;
   if (!req.user) fail(401, "Account unavailable.");
   next();
 });

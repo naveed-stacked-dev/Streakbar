@@ -46,6 +46,9 @@ const period = new Schema(
   { _id: false },
 );
 const User = model("User", {
+  heightCm: { type: Number, select: false },
+  weightKg: { type: Number, select: false },
+  gender: { type: String, select: false },
   googleUid: { type: String, unique: true, sparse: true, select: false },
   phone: String,
   name: String,

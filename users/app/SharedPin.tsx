@@ -1,11 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Check, LocateFixed, MapPin, AlertCircle } from "lucide-react";
 import type { Map as LeafletMap, Marker } from "leaflet";
 import "leaflet/dist/leaflet.css";
 import LocationSearch from "./shared/LocationSearch";
 import { mapLocation } from "./shared/mapLocation";
 import { gymMarkerOptions } from "./shared/gymMarker";
+
 type Point = { latitude: number; longitude: number };
+
 export default function Pin({ saved }: { saved?: Point }) {
   const root = useRef<HTMLDivElement>(null),
     map = useRef<LeafletMap | null>(null),
@@ -14,7 +17,9 @@ export default function Pin({ saved }: { saved?: Point }) {
     longitude = saved?.longitude;
   const [point, pick] = useState<Point | undefined>(saved),
     [confirmed, confirm] = useState(Boolean(saved)),
+    [locating, setLocating] = useState(false),
     [message, setMessage] = useState("");
+
   useEffect(() => {
     let live = true;
     import("leaflet").then((L) => {
@@ -48,14 +53,16 @@ export default function Pin({ saved }: { saved?: Point }) {
       map.current = null;
     };
   }, [latitude, longitude]);
+
   useEffect(() => {
     if (point && map.current)
       marker.current
         ?.setLatLng([point.latitude, point.longitude])
         .addTo(map.current);
   }, [point]);
+
   return (
-    <section>
+    <section className="pin-picker">
       <LocationSearch
         onPick={(p) => {
           pick(p);
@@ -63,36 +70,70 @@ export default function Pin({ saved }: { saved?: Point }) {
           map.current?.setView([p.latitude, p.longitude], 16);
         }}
       />
-      <div ref={root} style={{ height: 240 }} aria-label="Gym map pin picker" />
-      <button
-        type="button"
-        className="secondary"
-        onClick={async () => {
-          try {
-            const { latitude, longitude } = await mapLocation(true);
-            pick({ latitude, longitude });
-            confirm(false);
-            map.current?.setView([latitude, longitude], 17);
-            setMessage("");
-          } catch (error) {
-            setMessage((error as Error).message);
-          }
-        }}
-      >
-        Use current location
-      </button>
-      {message && <p>{message}</p>}
-      {point && (
-        <label>
+      <div className="pin-map-frame">
+        <div
+          ref={root}
+          className="pin-map-canvas"
+          aria-label="Gym map pin picker"
+        />
+        <button
+          type="button"
+          className="secondary pin-locate-btn"
+          disabled={locating}
+          onClick={async () => {
+            setLocating(true);
+            try {
+              const { latitude, longitude } = await mapLocation(true);
+              pick({ latitude, longitude });
+              confirm(false);
+              map.current?.setView([latitude, longitude], 17);
+              setMessage("");
+            } catch (error) {
+              setMessage((error as Error).message);
+            } finally {
+              setLocating(false);
+            }
+          }}
+        >
+          <LocateFixed size={15} />
+          {locating ? "Locating…" : "Use current location"}
+        </button>
+      </div>
+      {message && (
+        <p className="pin-msg" role="status">
+          <AlertCircle size={14} />
+          <span>{message}</span>
+        </p>
+      )}
+      {point ? (
+        <label className={"pin-confirm-card " + (confirmed ? "is-confirmed" : "")}>
           <input
             type="checkbox"
             required
             checked={confirmed}
             onChange={(e) => confirm(e.target.checked)}
           />
-          Confirm pin at {point.latitude.toFixed(5)},{" "}
-          {point.longitude.toFixed(5)}
+          <span className="pin-confirm-text">
+            <b>
+              {confirmed ? (
+                <>
+                  <Check size={13} /> Pin confirmed
+                </>
+              ) : (
+                "Confirm pin location"
+              )}
+            </b>
+            <small className="sb-tabular">
+              Confirm pin at {point.latitude.toFixed(5)},{" "}
+              {point.longitude.toFixed(5)}
+            </small>
+          </span>
         </label>
+      ) : (
+        <p className="pin-hint">
+          <MapPin size={14} />
+          Search an address, tap the map, or use current location to drop your pin.
+        </p>
       )}
       <input
         type="hidden"

@@ -292,119 +292,171 @@ export function AssignedPlans({ m, act }: { m: Me; act: Action }) {
       .then(set)
       .catch((e) => err(e.message));
   }, [m]);
+  const isPersonalActive = !m.session.source || m.session.source === "personal";
   return (
-    <section className="card">
-      <h2>Assigned plans</h2>
-      {error && <p>{error}</p>}
-      {rows.map((a) => (
-        <section className="foot" key={a._id}>
-          <h3>{a.content.name}</h3>
-          <p>
-            {a.gymName} · Active membership · From {a.effective}
+    <section className="card assigned-plans-card">
+      <div className="cardtop">
+        <div>
+          <p className="eyebrow">
+            <i />
+            Trainer assignments
           </p>
-          <p>
-            {a.content.description} · {a.content.goals.join(", ")}
-          </p>
-          {a.content.meals.map((v, i) => (
-            <p key={i}>
-              {v.name} · {v.portion}
-            </p>
-          ))}
-          {Array.from(new Set(a.content.schedule.map((d) => d.day)))
-            .sort()
-            .map((day) =>
-              a.content.schedule
-                .filter((d) => d.day === day)
-                .flatMap((d) => d.items)
-                .map((i, index) => (
-                  <div className="row" key={day + ":" + index}>
-                    <div className="grow">
-                      <small>
-                        {
-                          [
-                            "Sunday",
-                            "Monday",
-                            "Tuesday",
-                            "Wednesday",
-                            "Thursday",
-                            "Friday",
-                            "Saturday",
-                          ][day]
-                        }
-                      </small>
-                      <b>{i.name}</b>
-                      <small>
-                        {[
-                          i.sets && i.sets + " sets",
-                          i.reps && i.reps + " reps",
-                          i.minutes && i.minutes + " min",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
-                    </div>
-                    <button
-                      className="textbtn"
-                      onClick={() =>
-                        act(
-                          () =>
-                            api("/today", "POST", {
-                              ...i,
-                              assignment: a._id,
-                              plannerDay: day,
-                              index,
-                            }),
-                          "Added to Today.",
-                        )
-                      }
-                    >
-                      Add to Today
-                    </button>
-                  </div>
-                )),
-            )}
-          {a.content.kind === "workout" &&
-            !a.content.schedule.some(
-              (d) => d.day === weekday && d.items.length > 0,
-            ) && <p>No assigned workout scheduled for today.</p>}
-          <p>{a.content.notes}</p>
-          {m.session.source === a._id && <strong>Current Today source</strong>}
-          {a.content.kind === "workout" && (
-            <button
-              className="secondary"
-              onClick={() =>
-                act(
-                  () => api("/templates/source", "PUT", { source: a._id }),
-                  "Today’s source updated.",
-                )
-              }
+          <h2>Assigned plans</h2>
+        </div>
+        <span className="planner-count-pill sb-tabular">
+          {rows.length} active
+        </span>
+      </div>
+      {error && <p className="diet-alert-box" role="alert">{error}</p>}
+      <div className="assigned-list">
+        {rows.map((a) => {
+          const isActive = m.session.source === a._id;
+          return (
+            <section
+              className={"assigned-item " + (isActive ? "is-active" : "")}
+              key={a._id}
             >
-              Use assigned plan for Today
-            </button>
+              <div className="assigned-item-head">
+                <div>
+                  <h3>{a.content.name}</h3>
+                  <p className="assigned-meta">
+                    {a.gymName} · Active membership · From {a.effective}
+                  </p>
+                </div>
+                {isActive && (
+                  <strong className="assigned-source-badge">
+                    Current Today source
+                  </strong>
+                )}
+              </div>
+              {(a.content.description || a.content.goals.length > 0) && (
+                <p className="muted">
+                  {[a.content.description, a.content.goals.join(", ")]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              )}
+              {a.content.meals.length > 0 && (
+                <div className="assigned-meals">
+                  {a.content.meals.map((v, i) => (
+                    <span className="assigned-meal-chip" key={i}>
+                      <b>{v.name}</b> · {v.portion}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="assigned-ex-list">
+                {Array.from(new Set(a.content.schedule.map((d) => d.day)))
+                  .sort()
+                  .map((day) =>
+                    a.content.schedule
+                      .filter((d) => d.day === day)
+                      .flatMap((d) => d.items)
+                      .map((i, index) => (
+                        <div className="row assigned-ex-row" key={day + ":" + index}>
+                          <div className="grow">
+                            <small className="assigned-weekday">
+                              {
+                                [
+                                  "Sunday",
+                                  "Monday",
+                                  "Tuesday",
+                                  "Wednesday",
+                                  "Thursday",
+                                  "Friday",
+                                  "Saturday",
+                                ][day]
+                              }
+                            </small>
+                            <b>{i.name}</b>
+                            <small className="sb-tabular">
+                              {[
+                                i.sets && i.sets + " sets",
+                                i.reps && i.reps + " reps",
+                                i.minutes && i.minutes + " min",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </small>
+                          </div>
+                          <button
+                            type="button"
+                            className="secondary planner-send-btn"
+                            onClick={() =>
+                              act(
+                                () =>
+                                  api("/today", "POST", {
+                                    ...i,
+                                    assignment: a._id,
+                                    plannerDay: day,
+                                    index,
+                                  }),
+                                "Added to Today.",
+                              )
+                            }
+                          >
+                            Add to Today
+                          </button>
+                        </div>
+                      )),
+                  )}
+              </div>
+              {a.content.kind === "workout" &&
+                !a.content.schedule.some(
+                  (d) => d.day === weekday && d.items.length > 0,
+                ) && (
+                  <p className="muted">No assigned workout scheduled for today.</p>
+                )}
+              {a.content.notes && <p className="muted">{a.content.notes}</p>}
+              {a.content.kind === "workout" && (
+                <button
+                  type="button"
+                  className={isActive ? "secondary" : "primary"}
+                  onClick={() =>
+                    act(
+                      () => api("/templates/source", "PUT", { source: a._id }),
+                      "Today’s source updated.",
+                    )
+                  }
+                >
+                  Use assigned plan for Today
+                </button>
+              )}
+            </section>
+          );
+        })}
+        {!rows.length && (
+          <div className="sb-inline-empty">
+            <p className="empty">No effective gym assignments.</p>
+          </div>
+        )}
+      </div>
+
+      <div className={"assigned-personal-bar " + (isPersonalActive ? "is-active" : "")}>
+        <div>
+          <h3 className="assigned-personal-title">My plans</h3>
+          <p className="muted">
+            {isPersonalActive
+              ? "Current Today source · Personal plan"
+              : "Personal weekly schedule"}
+          </p>
+          {personalRest && (
+            <small>Rest day · No personal exercises scheduled for today.</small>
           )}
-        </section>
-      ))}
-      {!rows.length && <p>No effective gym assignments.</p>}
-      <h2 className="foot">My plans</h2>
-      {personalRest && (
-        <p>Rest day · No personal exercises scheduled for today.</p>
-      )}
-      <p>
-        {!m.session.source || m.session.source === "personal"
-          ? "Current Today source · Personal plan"
-          : "Personal weekly schedule"}
-      </p>
-      <button
-        className="secondary"
-        onClick={() =>
-          act(
-            () => api("/templates/source", "PUT", { source: "personal" }),
-            "Personal checklist restored.",
-          )
-        }
-      >
-        Use personal plan for Today
-      </button>
+        </div>
+        <button
+          type="button"
+          className={isPersonalActive ? "secondary" : "primary"}
+          onClick={() =>
+            act(
+              () => api("/templates/source", "PUT", { source: "personal" }),
+              "Personal checklist restored.",
+            )
+          }
+        >
+          Use personal plan for Today
+        </button>
+      </div>
     </section>
   );
 }

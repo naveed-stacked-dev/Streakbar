@@ -26,9 +26,12 @@ const meal = z
     estimated: z.boolean().optional(),
     mode: z.enum(["estimated", "manual", "unknown"]).optional(),
     quantity: z.number().finite().positive().optional(),
-    unit: z.enum(["g", "kg", "ml", "serving", "piece"]).optional(),
+    unit: z.enum(["g", "kg", "ml", "L", "cup", "tbsp", "tsp", "serving", "piece"]).optional(),
     gramsPerUnit: z.number().positive().finite().optional(),
     reference: nutrients.optional(),
+    foodId: z.number().int().positive().optional(),
+    portions: z.record(z.number().finite().positive()).optional(),
+    customReference: nutrients.partial().optional(),
   })
   .superRefine((row, ctx) => {
     const invalid = (message) => ctx.addIssue({ code: "custom", message });
@@ -69,7 +72,7 @@ const meal = z
         (row.unit === "kg" ? 1000 : row.unit === "g" ? 1 : row.gramsPerUnit);
       if (
         nutrientKeys.some(
-          (k) => Math.abs(row[k] - (row.reference[k] * grams) / 100) > 0.051,
+          (k) => Math.abs(row[k] - ((row.customReference?.[k] ?? row.reference[k]) * grams) / 100) > 0.051,
         )
       )
         invalid("Nutrition does not match the portion.");
@@ -175,7 +178,7 @@ router.get(
       process.env.USDA_API_KEY ||
       (process.env.NODE_ENV !== "production" && "DEMO_KEY");
     const archive = require("../services/foodArchive").searchArchive(q);
-    if (!key && archive.length) return res.json(archive);
+    if (archive.length) return res.json(archive);
     if (!key)
       fail(
         503,
@@ -188,12 +191,12 @@ router.get(
       pageSize: "20",
       dataType: "Foundation,SR Legacy",
     }).toString();
-    if (Date.now() < providerRetry && archive.length) return res.json(archive);
+    if (Date.now() < providerRetry) fail(429, "Food database request limit reached. Try again later.");
     const result = await fetch(url, {
       signal: AbortSignal.timeout(10000),
     }).catch(() => null);
     if (result?.status === 429) providerRetry = Date.now() + 60000;
-    if (!result?.ok && archive.length) return res.json(archive);
+
     if (!result) fail(503, "Food database could not be reached.");
     if (result.status === 429)
       fail(429, "Food database request limit reached. Try again later.");

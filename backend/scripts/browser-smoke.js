@@ -162,6 +162,7 @@ async function run() {
   await button(o, "Save plan");
   await o.getByText("Plan saved.", { exact: true }).waitFor();
   await button(o, "Enrollment");
+  await o.getByLabel("Request type").selectOption("userId");
   await o
     .getByLabel("Global user ID", { exact: true })
     .first()

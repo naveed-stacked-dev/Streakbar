@@ -45,6 +45,9 @@ export type Meal = {
   portion: string;
   quantity?: number;
   unit?: string;
+  foodId?: number;
+  portions?: Record<string, number>;
+  customReference?: Partial<Record<Macro, number>>;
   gramsPerUnit?: number;
   reference?: Record<Macro, number>;
   mode?: "estimated" | "manual" | "unknown";
@@ -83,7 +86,7 @@ const macroColors: Record<Macro, string> = {
   carbs: "#b87a3d",
   fat: "#e8a86b",
 };
-const units = ["g", "kg", "ml", "serving", "piece"];
+const units = ["g", "kg", "ml", "L", "cup", "piece", "tbsp", "tsp", "serving"];
 const mealNames = [
   "Breakfast",
   "Mid-morning Snack",
@@ -387,7 +390,7 @@ export function DietSummary({
                                     (m.estimated ? "is-est" : "is-man")
                                   }
                                 >
-                                  {m.estimated ? "Est." : "Manual"} ·{" "}
+                                  {customized(m) ? "Customized" : m.estimated ? "Est." : "Manual"} ·{" "}
                                   {totals([m])}
                                 </span>
                               )}
@@ -427,22 +430,30 @@ export function DietSummary({
   );
 }
 
-type Food = { id: number; name: string; reference: Record<Macro, number> };
+type Food = { portions?: Record<string, number>; id: number; name: string; reference: Record<Macro, number> };
 const cache = new Map<string, Food[]>();
 
+function unitWeight(row: Meal) {
+  if (row.unit === "g") return 1;
+  if (row.unit === "kg") return 1000;
+  return row.portions?.[row.unit || ""] ?? row.gramsPerUnit;
+}
+
 function calculate(row: Meal): Meal {
-  const grams =
-    row.unit === "g" ? 1 : row.unit === "kg" ? 1000 : row.gramsPerUnit;
+  const grams = unitWeight(row);
   const result = { ...row, portion: [row.quantity, row.unit].join(" ").trim() };
   if (row.mode === "estimated") {
+    result.gramsPerUnit = grams;
     Object.assign(result, cleared);
     if (grams && row.quantity && row.reference)
       for (const k of macros)
         result[k] =
-          Math.round((row.reference[k] * row.quantity * grams) / 10) / 10;
+          Math.round(((row.customReference?.[k] ?? row.reference[k]) * row.quantity * grams) / 10) / 10;
   }
   return result;
 }
+
+function customized(row: Meal) { return Object.keys(row.customReference || {}).length > 0; }
 
 function issue(row: Meal) {
   if (!row.name.trim()) return "Enter a meal name.";
@@ -479,6 +490,7 @@ function FoodRow({
   index: number;
 }) {
   const [choices, setChoices] = useState<Food[]>([]),
+    [resultQuery, setResultQuery] = useState(""),
     [status, setStatus] = useState("");
   const query = (row.food || "").trim().toLowerCase();
 
@@ -488,6 +500,7 @@ function FoodRow({
     if (query.length < 2 || row.mode) return;
     const cached = cache.get(query);
     if (cached) {
+      setResultQuery(query);
       setChoices(cached);
       setStatus(cached.length ? "" : "No matching foods.");
       return;
@@ -505,6 +518,7 @@ function FoodRow({
         if (controller.signal.aborted) return;
         if (cache.size >= 200) cache.delete(cache.keys().next().value!);
         cache.set(query, found);
+        setResultQuery(query);
         setChoices(found);
         setStatus(found.length ? "" : "No matching foods.");
       } catch (e) {
@@ -521,7 +535,7 @@ function FoodRow({
   const rowIssue = issue(row);
   const modeMeta =
     row.mode === "estimated"
-      ? { label: "USDA Estimate", cls: "is-est", Icon: Sparkles }
+      ? { label: customized(row) ? "Customized" : "USDA Estimate", cls: "is-est", Icon: Sparkles }
       : row.mode === "manual"
         ? { label: "Manual", cls: "is-man", Icon: Edit3 }
         : row.mode === "unknown"
@@ -570,6 +584,10 @@ function FoodRow({
                     food: e.target.value,
                     mode: undefined,
                     reference: undefined,
+                    foodId: undefined,
+                    portions: undefined,
+                    gramsPerUnit: undefined,
+                    customReference: undefined,
                     estimated: false,
                   })
                 }
@@ -587,7 +605,7 @@ function FoodRow({
               {status}
             </small>
           )}
-          {!row.mode && choices.length > 0 && (
+          {!row.mode && resultQuery === query && choices.length > 0 && (
             <div className="food-options" aria-label="Matching foods">
               <div className="food-options-head" aria-hidden="true">
                 <span>Matching foods</span>
@@ -603,6 +621,10 @@ function FoodRow({
                     update({
                       food: f.name,
                       reference: f.reference,
+                      foodId: f.id,
+                      portions: f.portions,
+                      gramsPerUnit: undefined,
+                      customReference: undefined,
                       mode: "estimated",
                       estimated: true,
                     })
@@ -658,7 +680,7 @@ function FoodRow({
         </div>
       </div>
 
-      {row.mode === "estimated" && !["g", "kg"].includes(row.unit!) && (
+      {row.mode === "estimated" && !["g", "kg"].includes(row.unit!) && !row.portions?.[row.unit!] && (
         <div className="diet-unit-convert-box">
           <label className="diet-field-label">
             <span>Measured grams per {row.unit}</span>
@@ -680,14 +702,22 @@ function FoodRow({
 
       {row.mode === "estimated" && row.kcal != null && (
         <div className="diet-macro-pill-bar diet-tabular">
-          <span className="diet-macro-pill-label">Estimated</span>
-          {macros.map((k) => (
-            <span className={"diet-macro-pill is-" + k} key={k}>
-              <i style={{ background: macroColors[k] }} />
-              <b>{row[k] != null ? round1(row[k]!) : "—"}</b>
-              <small>{k === "kcal" ? "kcal" : "g " + shortLabels[k]}</small>
-            </span>
+          <span className="diet-macro-pill-label">{customized(row) ? "Customized" : "Estimated"} &middot; {round1(row.quantity! * unitWeight(row)!)} g</span>
+          {macros.map(k => (
+            <label className={"diet-macro-pill is-" + k} key={k}>
+              {labels[k]}
+              <input aria-label={labels[k] + " per portion"} type="number" min="0" max="100000" step="any"
+                style={{width:"6em"}} value={row[k] ?? ""}
+                onFocus={e => e.target.select()}
+                onChange={e => {
+                  const customReference = {...row.customReference};
+                  if (e.target.value === "") delete customReference[k];
+                  else customReference[k] = Number(e.target.value) * 100 / (row.quantity! * unitWeight(row)!);
+                  update({customReference});
+                }} />
+            </label>
           ))}
+          {customized(row) && <button type="button" onClick={()=>update({customReference:undefined})}>Reset to USDA</button>}
         </div>
       )}
 

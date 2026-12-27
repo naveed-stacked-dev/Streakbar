@@ -1,4 +1,7 @@
 export type Person = {
+  heightCm?: number | null;
+  weightKg?: number | null;
+  gender?: string;
   phone?: string;
   audit?: Audit[];
   _id: string;

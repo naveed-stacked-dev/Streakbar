@@ -80,15 +80,13 @@ function femaleContour(path: string) {
   });
 }
 
-export default function MuscleMap() {
-  const [female, setFemale] = useState(false);
+export default function MuscleMap({ initialFemale = false }) {
+  const [female, setFemale] = useState(initialFemale);
   const [back, setBack] = useState(false);
   const [selected, select] = useState<Muscle | null>(null);
   const [hovered, hover] = useState<Muscle | null>(null);
   const regions = back ? rear : front;
   const active = hovered || selected;
-  const chestContour = "M3 104 Q22 94 51 95 L63 123 C61 151 16 153 4 137Z";
-  const contour = (path: string) => (female ? femaleContour(path) : path);
   function changeView(next: boolean) {
     setBack(next);
     hover(null);
@@ -105,66 +103,14 @@ export default function MuscleMap() {
             Female
           </button>
         </div>
-        <svg
-          viewBox="-144 -16 288 612"
-          role="img"
-          aria-label={`${female ? "Female" : "Male"} body, ${back ? "back" : "front"} view`}
-          onPointerLeave={() => hover(null)}
-        >
-          {[1, -1].map((side) => (
-            <g key={side} transform={`scale(${side} 1)`}>
-              <path className="map-skin" d={contour(outline)} />
-              <path
-                className="map-detail"
-                d={contour(
-                  back
-                    ? "M0 60 Q14 59 19 54 M0 65 L0 248 M14 401 Q26 395 41 402 M18 555 Q27 562 37 554"
-                    : "M0 69 Q8 70 17 61 L23 46 M16 72 L5 94 L40 91 M1 267 L44 237 M17 389 Q29 381 39 389 L33 405 L23 405Z M17 551 L35 551",
-                )}
-              />
-              {(Object.keys(regions) as Muscle[]).map((id) => (
-                <path
-                  key={id}
-                  data-muscle={id}
-                  d={contour(
-                    female && id === "chest" ? chestContour : regions[id]!,
-                  )}
-                  className={
-                    selected === id ? "picked" : hovered === id ? "preview" : ""
-                  }
-                  onPointerEnter={(e) => {
-                    if (e.pointerType !== "touch") hover(id);
-                  }}
-                  onPointerLeave={() => hover(null)}
-                  onClick={() => {
-                    hover(null);
-                    select(id);
-                  }}
-                >
-                  <title>{muscles[id]}</title>
-                </path>
-              ))}
-            </g>
-          ))}
-          {female && (
-            <g fill="#39332f" stroke="#292420" pointerEvents="none" aria-hidden="true">
-              <path d="M-13 9 C-24 -7 -6 -16 5 -12 C18 -11 20 1 13 10Z" />
-              <path
-                d={back
-                  ? "M-25 35 C-31 -9 30 -9 25 35 Q21 57 0 59 Q-21 57 -25 35Z"
-                  : "M-24 38 C-33 -10 32 -10 24 38 L20 28 Q7 25 -5 15 Q-12 25 -20 27Z"}
-              />
-              <path
-                fill="none"
-                stroke="#81736a"
-                strokeWidth="1.5"
-                d={back
-                  ? "M-19 28 Q-17 14 -5 8 M17 44 Q5 32 4 10 M-10 51 Q-17 35 -9 20 M-10 0 Q-5 -10 7 -7"
-                  : "M-19 21 Q-13 10 -5 8 M1 10 Q9 19 20 21 M-10 0 Q-5 -10 7 -7"}
-              />
-            </g>
-          )}
-        </svg>
+        <BodyFigure
+          female={female}
+          back={back}
+          selected={selected}
+          hovered={hovered}
+          hover={hover}
+          select={select}
+        />
         <div className="map-toggle" role="group" aria-label="Body view">
           <button aria-pressed={!back} onClick={() => changeView(false)}>
             Front
@@ -201,5 +147,96 @@ export default function MuscleMap() {
         </div>
       </div>
     </section>
+  );
+}
+
+export function BodyFigure({
+  female,
+  back,
+  selected,
+  hovered,
+  hover,
+  select,
+}: {
+  female: boolean;
+  back: boolean;
+  selected?: Muscle | null;
+  hovered?: Muscle | null;
+  hover?: (id: Muscle | null) => void;
+  select?: (id: Muscle) => void;
+}) {
+  const regions = back ? rear : front;
+  const chestContour = "M3 104 Q22 94 51 95 L63 123 C61 151 16 153 4 137Z";
+  const contour = (path: string) => (female ? femaleContour(path) : path);
+  return (
+    <svg
+      viewBox="-144 -16 288 612"
+      role="img"
+      aria-label={`${female ? "Female" : "Male"} body, ${back ? "back" : "front"} view`}
+      onPointerLeave={() => hover?.(null)}
+    >
+      {[1, -1].map((side) => (
+        <g key={side} transform={`scale(${side} 1)`}>
+          <path className="map-skin" d={contour(outline)} />
+          <path
+            className="map-detail"
+            d={contour(
+              back
+                ? "M0 60 Q14 59 19 54 M0 65 L0 248 M14 401 Q26 395 41 402 M18 555 Q27 562 37 554"
+                : "M0 69 Q8 70 17 61 L23 46 M16 72 L5 94 L40 91 M1 267 L44 237 M17 389 Q29 381 39 389 L33 405 L23 405Z M17 551 L35 551",
+            )}
+          />
+          {(Object.keys(regions) as Muscle[]).map((id) => (
+            <path
+              key={id}
+              data-muscle={id}
+              d={contour(
+                female && id === "chest" ? chestContour : regions[id]!,
+              )}
+              className={
+                selected === id ? "picked" : hovered === id ? "preview" : ""
+              }
+              onPointerEnter={(e) => {
+                if (e.pointerType !== "touch") hover?.(id);
+              }}
+              onPointerLeave={() => hover?.(null)}
+              onClick={() => {
+                hover?.(null);
+                select?.(id);
+              }}
+            >
+              <title>{muscles[id]}</title>
+            </path>
+          ))}
+        </g>
+      ))}
+      {female && (
+        <g
+          fill="#39332f"
+          stroke="#292420"
+          pointerEvents="none"
+          aria-hidden="true"
+        >
+          <path d="M-13 9 C-24 -7 -6 -16 5 -12 C18 -11 20 1 13 10Z" />
+          <path
+            d={
+              back
+                ? "M-25 35 C-31 -9 30 -9 25 35 Q21 57 0 59 Q-21 57 -25 35Z"
+                : "M-24 38 C-33 -10 32 -10 24 38 L20 28 Q7 25 -5 15 Q-12 25 -20 27Z"
+            }
+          />
+          <path
+            fill="none"
+            stroke="#81736a"
+            strokeWidth="1.5"
+            d={
+              back
+                ? "M-19 28 Q-17 14 -5 8 M17 44 Q5 32 4 10 M-10 51 Q-17 35 -9 20 M-10 0 Q-5 -10 7 -7"
+                : "M-19 21 Q-13 10 -5 8 M1 10 Q9 19 20 21 M-10 0 Q-5 -10 7 -7"
+            }
+          />
+        </g>
+      )}
+    </svg>
   );
 }

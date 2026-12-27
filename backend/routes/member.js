@@ -137,6 +137,10 @@ router.put(
     res.json({ ok: true });
   }),
 );
+const measurement = (max) =>
+  z.union([z.literal("").transform(() => null), z.number(), z.string().regex(/^\d+(\.\d+)?$/).transform(Number)])
+    .pipe(z.number().positive().max(max).nullable()).optional();
+
 router.put(
   "/account",
   wrap(async (req, res) => {
@@ -144,6 +148,9 @@ router.put(
       .object({
         name: str,
         phone: z.string().max(32).optional(),
+        heightCm: measurement(300),
+        weightKg: measurement(1000),
+        gender: z.enum(["", "Male", "Female", "Non-binary", "Other"]).optional(),
         city: str,
         zone,
       })

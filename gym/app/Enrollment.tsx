@@ -24,7 +24,7 @@ export default function Enrollment({
   renewalId?: string;
   submit: (body: Record<string, unknown>, direct: boolean) => Promise<boolean>;
 }) {
-  const [mode, setMode] = useState(renewalId ? "gymMemberId" : "userId");
+  const [mode, setMode] = useState(renewalId ? "gymMemberId" : "manual");
   const [input, setInput] = useState(renewalId);
   const [lookup, setLookup] = useState(renewalId);
   const [details, setDetails] = useState<Details>();

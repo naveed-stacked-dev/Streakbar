@@ -140,3 +140,89 @@ fieldset.card {
   object-fit: cover;
   border-radius: 6px;
 }
+
+.body-fields, .profile-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.today-profile {
+  display: flex;
+  margin: 20px 0;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.profile-values {
+  flex: 1;
+  text-align: left;
+  padding: 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.profile-values strong {
+  display: block;
+  color: black;
+  font-size: clamp(16px, 1.45vw, 24px);
+  letter-spacing: -.04em;
+}
+.map-shortcut {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  margin-right: auto;
+  background: transparent;
+  padding: 0;
+}
+@media (max-width: 700px) {
+  .title:has(.map-shortcut) {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) auto;
+    gap: 8px;
+  }
+  .map-shortcut + .date {
+    grid-column: 1 / -1;
+  }
+}
+.map-figure {
+  pointer-events: none;
+}
+.map-figure svg {
+  height: clamp(104px, 9vw, 144px);
+  width: auto;
+  fill: var(--orange);
+  stroke: black;
+  stroke-width: 3px;
+}
+@media (max-width: 700px) {
+  .today-profile { flex-direction: column; }
+  .profile-values { padding: 14px; gap: 6px; }
+  .body-fields { grid-template-columns: 1fr; }
+}
+
+.exercise-picker {
+  display: grid;
+  gap: 6px;
+}
+.exercise-options {
+  max-height: min(240px, 32dvh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+}
+.exercise-options li {
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.exercise-options li:hover,
+.exercise-options [aria-selected="true"] {
+  background: var(--orange);
+  color: black;
+}
