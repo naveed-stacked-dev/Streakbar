@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useState, useEffect } from "react";
 import { api, field, library } from "./api";
 import { DietFields, PlanStats, type DietContent } from "./DietEditor";
