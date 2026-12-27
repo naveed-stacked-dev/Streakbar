@@ -1,6 +1,5 @@
 "use client";
 import {
-  useRef,
   useEffect,
   useState,
   type ReactNode,
@@ -9,85 +8,20 @@ import {
 import {
   X,
   ArrowUpRight,
-  Menu,
-  LogOut,
-  MapPin,
-  ChevronRight,
-  Activity,
-  LayoutDashboard,
-  CalendarDays,
-  Dumbbell,
-  Compass,
-  Building2,
-  Salad,
-  UserRound,
-  QrCode,
-  Users,
-  ClipboardList,
-  ShieldCheck,
-  SlidersHorizontal,
-  PanelLeft,
   Flame,
 } from "lucide-react";
 import QRCode from "qrcode";
-import { api, field, tokenKey, sessionMarker, hasSession, endSession } from "./api";
+import {
+  api,
+  field,
+  tokenKey,
+  sessionMarker,
+  hasSession,
+  endSession,
+} from "./api";
 import type { Me } from "./types";
-export function Logo() {
-  return (
-    <div className="brand">
-      <span className="mark">
-        <i />
-        <i />
-        <i />
-      </span>
-      Streakbar<span className="brandDot">.</span>
-    </div>
-  );
-}
-export function Modal({
-  title,
-  close,
-  children,
-}: {
-  title: string;
-  close: () => void;
-  children: ReactNode;
-}) {
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const notify = (e: Event) => setError((e as CustomEvent<string>).detail);
-    window.addEventListener("streakbar-error", notify);
-    return () => window.removeEventListener("streakbar-error", notify);
-  }, []);
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    d?.showModal();
-    return () => d?.close();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === ref.current) close();
-      }}
-    >
-      <div className="dialogtop">
-        <h2>{title}</h2>
-        <button className="iconbtn" aria-label="Close" onClick={close}>
-          <X size={18} />
-        </button>
-      </div>
-      {children}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-    </dialog>
-  );
-}
+import { Logo } from "../../../users/app/shared/PortalShell";
+export { Logo, Modal, Shell } from "../../../users/app/shared/PortalShell";
 export function Qr({ code }: { code: string }) {
   const [src, set] = useState("");
   useEffect(() => {
@@ -257,158 +191,6 @@ export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
     </main>
   );
 }
-const icons: Record<string, typeof Activity> = {
-  Today: LayoutDashboard,
-  "Visit calendar": CalendarDays,
-  "Workout planner": Dumbbell,
-  "My gym": Building2,
-  "Diet plans": Salad,
-  "Discover gyms": Compass,
-  Account: UserRound,
-  "Personal QR": QrCode,
-  Overview: LayoutDashboard,
-  Members: Users,
-  Enrollment: ClipboardList,
-  "Reception QR": QrCode,
-  Staff: Users,
-  Listing: SlidersHorizontal,
-  "Assigned members": Users,
-  Gyms: Building2,
-  Accounts: Users,
-  Activity: ShieldCheck,
-};
-export function Shell({
-  app,
-  me,
-  page,
-  setPage,
-  groups,
-  children,
-  logout,
-  action,
-}: {
-  app: string;
-  me: Me;
-  page: string;
-  setPage: (s: string) => void;
-  groups: [string, string[]][];
-  children: ReactNode;
-  logout: () => void;
-  action?: ReactNode;
-}) {
-  const [open, toggle] = useState(false),
-    [offline, setOffline] = useState(false);
-  useEffect(() => {
-    const update = () => setOffline(!navigator.onLine);
-    update();
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
-  function go(s: string) {
-    setPage(s);
-    toggle(false);
-    window.scrollTo(0, 0);
-  }
-  return (
-    <div className="shell">
-      {open && (
-        <button
-          aria-label="Close navigation"
-          className="scrim"
-          onClick={() => toggle(false)}
-        />
-      )}
-      <aside className={open ? "open" : ""}>
-        <Logo />
-        <div className="navwrap">
-          {groups.map(([name, links]) => (
-            <section key={name}>
-              <p className="navlabel">{name}</p>
-              {links.map((s) => {
-                const I = icons[s] || Activity;
-                return (
-                  <button
-                    className={"navitem " + (page === s ? "chosen" : "")}
-                    onClick={() => go(s)}
-                    key={s}
-                  >
-                    <I size={18} />
-                    {s}
-                    {s === page && <span className="navdot" />}
-                  </button>
-                );
-              })}
-            </section>
-          ))}
-        </div>
-        <div className="profile">
-          <span className="avatar">
-            {me.user.name
-              .split(" ")
-              .map((s) => s[0])
-              .slice(0, 2)
-              .join("")}
-          </span>
-          <div>
-            <b>{me.user.name}</b>
-            <small>
-              {me.user.demo
-                ? "Demo account"
-                : app === "users"
-                  ? "Member account"
-                  : app + " portal"}
-            </small>
-          </div>
-          <button aria-label="Sign out" title="Sign out" onClick={logout}>
-            <LogOut size={16} />
-          </button>
-        </div>
-      </aside>
-      <div className="workspace">
-        <header>
-          <button
-            className="mobile iconbtn"
-            aria-label="Open navigation"
-            onClick={() => toggle(true)}
-          >
-            <Menu />
-          </button>
-          <div className="crumb">
-            <PanelLeft size={16} />
-            <span>
-              {app === "users"
-                ? "Member space"
-                : app === "gym"
-                  ? "Gym portal"
-                  : "Administration"}
-            </span>
-            <ChevronRight size={13} />
-            <strong>{page}</strong>
-          </div>
-          <div className="headerRight">
-            <span className="city">
-              <MapPin size={14} />
-              {me.user.city}
-            </span>
-            {action}
-          </div>
-        </header>
-        <main className="content">
-          {offline && (
-            <p className="card error" role="status">
-              Offline. Reconnect to save changes or check in.
-            </p>
-          )}
-          {children}
-        </main>
-      </div>
-    </div>
-  );
-}
 export function Title({
   over,
   title,
@@ -447,11 +229,16 @@ export function useAccount(app: string) {
   async function refresh() {
     const marker = localStorage.getItem(sessionMarker);
     const current = await api<Me>("/me");
-    if (hasSession() && marker === localStorage.getItem(sessionMarker)) set(current);
+    if (hasSession() && marker === localStorage.getItem(sessionMarker))
+      set(current);
   }
   async function logout() {
-    try { await endSession(); }
-    catch { msg("Unable to sign out. Check your connection and retry."); fail(true); }
+    try {
+      await endSession();
+    } catch {
+      msg("Unable to sign out. Check your connection and retry.");
+      fail(true);
+    }
   }
   function signedOut() {
     sessionStorage.removeItem(tokenKey);

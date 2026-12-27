@@ -33,7 +33,7 @@ const auth = wrap(async (req, res, next) => {
   }
   req.memberSession = claims.scope === "member";
   const account = User.findById(claims.sub);
-  if (req.path === "/me") account.select("+heightCm +weightKg +gender");
+  if (req.path === "/me") account.select("+heightCm +heightUnit +weightKg +gender");
   req.user = await account;
   if (!req.user) fail(401, "Account unavailable.");
   next();

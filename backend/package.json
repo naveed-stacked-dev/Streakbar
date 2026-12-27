@@ -6,6 +6,7 @@
     "dev": "node --watch server.js",
     "start": "node server.js",
     "seed": "node scripts/seed.js",
+    "migrate:workouts": "node scripts/migrate-workouts.js",
     "migrate:members": "node scripts/member-ids.js",
     "setup:admin": "node scripts/admin.js",
     "test": "node --test tests/*.test.js",

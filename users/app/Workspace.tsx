@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { routes } from "./routes";
+import { HeightField, formatHeight } from "./HeightField";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -27,7 +28,7 @@ import {
   UtensilsCrossed,
   X,
 } from "lucide-react";
-import { AssignedPlans } from "./shared/Templates";
+import { AssignedWorkouts } from "./shared/Templates";
 import DietPlans from "./DietPlans";
 import MuscleMap, { BodyFigure } from "./MuscleMap";
 import Analytics from "./Analytics";
@@ -53,7 +54,7 @@ import {
 import type { Gym, Diet, Me, Action } from "./shared/types";
 
 const groups: [string, string[]][] = [
-  ["Workspace", ["Today", "Visit calendar", "Plans", "Muscle Map", "My Analytics"]],
+  ["Workspace", ["Today", "Visit calendar", "Workouts", "Muscle Map", "My Analytics"]],
   ["Membership", ["My gym", "Discover gyms", "Diet plans"]],
   ["Personal", ["Personal QR", "Account"]],
 ];
@@ -315,7 +316,7 @@ export default function Workspace({
       setPage={change}
       groups={groups}
       logout={logout}
-      action={<Notifications go={change} />}
+      action={<Notifications request={api} go={change} />}
     >
       <Title
         over={
@@ -409,7 +410,7 @@ export default function Workspace({
               <span>
                 Height
                 <strong className="sb-tabular">
-                  {m.user.heightCm ? m.user.heightCm + " cm" : "Add"}
+                  {formatHeight(m.user)}
                 </strong>
               </span>
               <span>
@@ -439,7 +440,7 @@ export default function Workspace({
 
           <div className="grid2 today-main-grid">
             <Calendar m={m} act={act} />
-            <TodayList m={m} act={act} planner={() => change("Plans")} />
+            <TodayList m={m} act={act} planner={() => change("Workouts")} />
           </div>
 
           <section className="today-gyms-section">
@@ -501,8 +502,8 @@ export default function Workspace({
       {/* ===================== /VISIT-CALENDAR ===================== */}
       {page === "Visit calendar" && <Calendar m={m} act={act} full />}
 
-      {/* ===================== /PLANS ===================== */}
-      {page === "Plans" && (
+      {/* ===================== /WORKOUTS ===================== */}
+      {page === "Workouts" && (
         <div className="plans-page sb-enter">
           <div className="card plans-intro-bar">
             <div>
@@ -531,7 +532,7 @@ export default function Workspace({
               View today’s workout
             </button>
           </div>
-          <AssignedPlans m={m} act={act} />
+          <AssignedWorkouts m={m} act={act} />
           <Planner m={m} act={act} />
         </div>
       )}
@@ -883,20 +884,7 @@ export default function Workspace({
                   Used on your dashboard and to personalize your Muscle Map view.
                 </p>
                 <div className="body-fields">
-                  <label>
-                    Height (cm)
-                    <input
-                      name="heightCm"
-                      type="number"
-                      inputMode="decimal"
-                      min="0.1"
-                      max="300"
-                      step="any"
-                      placeholder="e.g. 176"
-                      className="sb-tabular"
-                      defaultValue={m.user.heightCm ?? ""}
-                    />
-                  </label>
+                  <HeightField user={m.user} />
                   <label>
                     Weight (kg)
                     <input
@@ -1027,7 +1015,7 @@ export default function Workspace({
                     <div className="grow qr-pass-body">
                       <b>{l.name}</b>
                       <small className="sb-tabular qr-pass-code" title={l.token}>
-                        Code · {l.token.length > 14 ? l.token.slice(0, 12) + "…" : l.token}
+                        Code · {l.token}
                       </small>
                     </div>
                     <div className="qr-pass-actions">
@@ -1061,7 +1049,7 @@ export default function Workspace({
       )}
 
       {qr && (
-        <Modal title={qr.name} close={() => show(null)}>
+        <Modal title={qr.name} className="qr-pass-dialog" close={() => show(null)}>
           <div className="qr-modal-pass">
             <Qr code={qr.token} />
             <div className="qr-code-badge sb-tabular">

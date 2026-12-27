@@ -1,5 +1,6 @@
 export type Person = {
   heightCm?: number | null;
+  heightUnit?: "cm" | "ft";
   weightKg?: number | null;
   gender?: string;
   phone?: string;
@@ -125,7 +126,7 @@ export type Me = {
   links: Link[];
   visits: Visit[];
   notes: { date: string; state: string }[];
-  week: { day: number; items: Item[] }[];
+  workouts: { day: number; items: Item[] }[];
   session: Session;
   day: string;
   history: Session[];

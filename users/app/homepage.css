@@ -19,7 +19,8 @@
   color: inherit;
   text-decoration: none;
 }
-.marketing a:focus-visible {
+.marketing a:focus-visible,
+.home-menu-toggle:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 2px;
   box-shadow: 0 0 0 7px #000;
@@ -30,9 +31,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-.home-nav {
+  position: relative;
+  z-index: 2;
   border-bottom: 2px solid;
+}
+.home-links {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  order: -1;
+}
+.home-menu-toggle {
+  display: none;
 }
 .home-word,
 .home-word i,
@@ -255,22 +265,57 @@
     border-left: 2px solid #000;
   }
 }
-@media (max-width: 380px) {
-  .home-nav {
-    padding-inline: 12px;
-  }
-  .home-nav .home-start {
-    gap: 5px;
-    padding-inline: 10px;
-  }
-}
-
 .home-nav .home-gym-link {
   border: 1px solid currentColor;
   padding: 0 12px;
 }
-@media (max-width: 520px) {
-  .home-nav { flex-wrap: wrap; gap: 8px; }
-  .home-nav nav { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .home-nav {
+    padding: 10px var(--pad);
+    gap: 8px;
+  }
+  .home-nav .home-word {
+    font-size: clamp(18px, 5.4vw, 22px);
+    gap: 7px;
+  }
+  .home-nav .home-word b { width: 4px; }
+  .home-nav nav {
+    gap: 8px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .home-nav .home-start {
+    padding-inline: 12px;
+    gap: 6px;
+    min-height: 44px;
+  }
+  .home-menu-toggle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid #000;
+    border-radius: 0;
+    color: #000;
+    background: transparent;
+  }
+  .home-menu-toggle[aria-expanded="true"] { background: #fd5200; }
+  .home-links {
+    display: none;
+    position: absolute;
+    inset: 100% 0 auto;
+    background: #f5f0e8;
+    border-block: 2px solid #000;
+    padding: 12px var(--pad);
+    grid-template-columns: 1fr 1fr;
+    font-size: 14px;
+  }
+  .home-links[data-open="true"] { display: grid; }
+  .home-links a { justify-content: center; }
+  .home-links a:last-child { background: #fd5200; }
+}
+@media (max-width: 360px) {
+  .home-nav .home-start svg { display: none; }
 }
 

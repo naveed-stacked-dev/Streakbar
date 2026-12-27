@@ -2,7 +2,7 @@ export const routes: Record<string, string> = {
   "Today": "today",
   "Visit calendar": "visit-calendar",
   "Muscle Map": "muscle-map",
-  "Plans": "plans",
+  "Workouts": "workouts",
   "My Analytics": "analytics",
   "My gym": "my-gym",
   "Discover gyms": "discover-gyms",

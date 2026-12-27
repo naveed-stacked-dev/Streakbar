@@ -82,7 +82,7 @@ test("rest day reapplication and next-date checklist preserve daily history", as
     before,
   );
   assert.equal(
-    (await models.Week.findOne({ user, day: weekday })).items[0].id,
+    (await models.Workout.findOne({ user, day: weekday })).items[0].id,
     row.id,
   );
 });
@@ -301,7 +301,7 @@ test("public signup is member-only and checklist survives plan edits and fresh l
   await request(app).post("/api/v1/signup").send(b).expect(201);
   a.new = await models.User.findOne({ email: b.email });
   const weekday = new Date(day + "T12:00:00Z").getUTCDay();
-  await call("new", "put", "/week/" + weekday, {
+  await call("new", "put", "/workouts/" + weekday, {
     items: [{ name: "Squat", sets: 3, reps: 8 }],
   }).expect(200);
   let me = (await call("new", "get", "/me")).body;
@@ -309,7 +309,7 @@ test("public signup is member-only and checklist survives plan edits and fresh l
   await call("new", "put", "/today/" + me.session.items[0].id, {
     done: true,
   }).expect(200);
-  await call("new", "put", "/week/" + weekday, { items: [] }).expect(200);
+  await call("new", "put", "/workouts/" + weekday, { items: [] }).expect(200);
   const login = await request(app)
     .post("/api/v1/login")
     .send({ email: b.email, password: b.password })
@@ -605,7 +605,7 @@ test("custom grants, XLSX sheet scope, templates and notification isolation", as
   );
   assert.equal((await call("member", "get", "/templates/mine")).body.length, 0);
 });
-test("admin-created Gym ID is retry-safe and owner onboarding is scoped", async () => {
+test("admin gym creation is retry-safe and gym access is scoped", async () => {
   const body = {
     requestId: randomUUID(),
     ownerEmail: a.owner.email,
@@ -625,8 +625,9 @@ test("admin-created Gym ID is retry-safe and owner onboarding is scoped", async 
   const second = (await call("admin", "post", endpoint, body).expect(200)).body;
   assert.equal(first._id, second._id);
   assert.equal(await models.Gym.countDocuments({ name: body.name }), 1);
-  await call("owner", "get", "/gyms/" + first._id + "/onboard").expect(200);
-  await call("other", "get", "/gyms/" + first._id + "/onboard").expect(403);
+  await call("owner", "get", "/gyms/" + first._id + "/onboard").expect(404);
+  await call("owner", "get", "/gyms/" + first._id + "/access").expect(200);
+  await call("other", "get", "/gyms/" + first._id + "/access").expect(403);
   await call("admin", "get", endpoint + "/" + first._id).expect(200);
   assert.ok(
     (await models.Notice.collection.indexes()).some(
@@ -798,6 +799,17 @@ test("gym profile images use gym-owned S3 tickets and publish verified images", 
     await request(app).get("/api/v1/discovery").expect(200)
   ).body.find((g) => g._id === gym);
   assert.equal(discovery.bannerUrl, banner.url);
+  await call("reception", "delete", path + "/logo", { url: logo.url }).expect(403);
+  await call("owner", "delete", path + "/logo", { url: banner.url }).expect(409);
+  await call("owner", "delete", path + "/logo", { url: logo.url }).expect(200);
+  const withoutLogo = await models.Gym.findById(gym);
+  assert.equal(withoutLogo.logoUrl, undefined);
+  assert.equal(withoutLogo.bannerUrl, banner.url);
+  await call("owner", "delete", path + "/banner", { url: banner.url }).expect(200);
+  const withoutBanner = await models.Gym.findById(gym);
+  assert.equal(withoutBanner.bannerUrl, undefined);
+  assert.equal(withoutBanner.status, "approved");
+  assert.deepEqual([...withoutBanner.ambiencePhotos], photos.map((p) => p.url));
   await call("owner", "delete", path + "/ambience", {
     url: photos[0].url,
   }).expect(200);
@@ -1141,4 +1153,155 @@ test("admin sessions have a fixed one-month lifetime and independent logout", as
   );
   await refresh("admin").expect(401);
   await dashboard(next.body.token).expect(401);
+});
+test("owner edits preserve initial review, approval and admin suspension", async () => {
+  const profile = {
+    name: "Profile test", city: "Hyderabad", locality: "Central",
+    address: "Club road", contact: "Desk", hours: "Daily",
+    amenities: ["Cardio"], plans: ["Monthly"], zone: "Asia/Kolkata",
+  };
+  const club = (await call("owner", "post", "/gyms", profile).expect(200)).body;
+  assert.equal(club.status, "pending");
+  const edit = async (bio, expected) => {
+    await call("owner", "put", "/gyms/" + club._id + "/profile", {
+      ...profile, bio, status: expected === "approved" ? "pending" : "approved",
+    }).expect(200);
+    const saved = await models.Gym.findById(club._id);
+    assert.equal(saved.status, expected);
+    assert.equal(saved.bio, bio);
+  };
+  await edit("Awaiting review", "pending");
+  const queue = "/admin/pending-gyms";
+  await call("owner", "get", queue).expect(403);
+  const pending = async () =>
+    (await call("admin", "get", queue).expect(200)).body.find(g => g._id === club._id);
+  assert.equal((await pending()).name, profile.name);
+  const adminPath = "/admin/gyms/" + club._id;
+  await call("admin", "put", adminPath, { status: "approved" }).expect(200);
+  assert.equal(await pending(), undefined);
+  await edit("First edit", "approved");
+  await edit("Second edit", "approved");
+  await call("member", "get", "/gym-profile/" + club._id).expect(200);
+  await call("admin", "put", adminPath, { status: "suspended" }).expect(200);
+  await edit("Still suspended", "suspended");
+});
+test("plan deletion is scoped and preserves membership history", async () => {
+  const path = "/gyms/" + gym + "/plans/" + enrollment.planId;
+  const history = () => models.Link.findOne({ gym, user: a.member.id }).lean();
+  const before = await history();
+  assert.ok(before.periods.length);
+  await call("owner", "delete", "/gyms/" + other + "/plans/" + enrollment.planId).expect(403);
+  await call("owner", "delete", path).expect(200);
+  await call("owner", "delete", path).expect(404);
+  assert.deepEqual(await history(), before);
+  assert.ok(!(await models.Gym.findById(gym)).offers.some(p => p.id === enrollment.planId));
+});
+
+test("weekly workouts are gym scoped and published edits follow assignments without resetting tracking", async () => {
+  const club = await models.Gym.create({
+    name: "Training club", zone: "Asia/Kolkata", status: "approved",
+    staff: [{user:a.owner.id,role:"owner"},{user:a.trainer.id,role:"trainer"}],
+  });
+  const path = "/templates/" + club.id;
+  const weekday = new Date(day + "T12:00Z").getUTCDay();
+  const plan = {
+    name:"Weekly strength",kind:"workout",goals:[],weight:"All",focus:"strength",
+    description:"",notes:"",difficulty:"beginner",status:"published",meals:[],
+    schedule:[
+      {day:weekday,items:[{name:"Row",sets:3,reps:8}]},
+      {day:(weekday+1)%7,items:[{name:"Walk",minutes:30}]},
+    ],
+  };
+  for (const role of ["client","peer","expired"]) {
+    a[role] = await models.User.create({
+      name:role,email:role+"@test.local",memberId:role.slice(0,3).toUpperCase()+"-004820",zone:club.zone,
+    });
+    await models.Link.create({
+      gym:club.id,user:a[role].id,gymMemberId:randomUUID(),
+      trainer:role==="peer"?undefined:a.trainer.id,
+      periods:[{id:randomUUID(),state:"accepted",start:offset(day,-5),end:role==="expired"?offset(day,-1):day}],
+    });
+  }
+  const members = (await call("trainer","get",path+"?kind=workout").expect(200)).body.members;
+  assert.deepEqual(members.map(m=>m._id),[a.client.id]);
+  await call("client","post",path,plan).expect(403);
+  const t=(await call("trainer","post",path,plan).expect(200)).body;
+  const url=path+"/"+t._id;
+  await call("other","put","/templates/"+other+"/"+t._id,plan).expect(404);
+  const assign=(role,member)=>call(role,"post",url+"/assign",{user:a[member].id,effective:day});
+  await assign("trainer","peer").expect(403);
+  await assign("owner","expired").expect(403);
+  await assign("owner","independent").expect(403);
+  await assign("owner","peer").expect(200);
+  const source=(await assign("trainer","client").expect(200)).body._id;
+  await call("peer","put","/templates/source",{source}).expect(403);
+  await call("client","put","/templates/source",{source}).expect(200);
+  const session=async()=> (await call("client","get","/me").expect(200)).body.session;
+  const [row]=(await session()).items;
+  assert.equal(row.name,"Row");
+  await call("client","put","/today/"+row.id,{done:true}).expect(200);
+  t.content.schedule[0].items[0].reps=12;
+  await call("owner","put",url,t.content).expect(200);
+  for(const role of ["peer","client"]){
+    const mine=(await call(role,"get","/templates/mine").expect(200)).body;
+    assert.equal(mine.length,1);
+    assert.deepEqual(mine[0].content.schedule,t.content.schedule);
+  }
+  await call("client","put","/templates/source",{source}).expect(200);
+  const [updated]=(await session()).items;
+  assert.equal(updated.done,true);
+  assert.equal(updated.reps,12);
+  assert.equal(updated.id,row.id);
+
+  const remove = (role, member) =>
+    call(role, "delete", url + "/assign/" + a[member].id);
+  await remove("trainer", "peer").expect(403);
+  await remove("other", "client").expect(403);
+  await remove("client", "client").expect(403);
+  await models.Assignment.create({
+    gym: club.id, user: a.client.id, template: randomUUID(),
+    effective: offset(day, -1), content: plan,
+  });
+  await remove("trainer", "client").expect(200);
+  await remove("trainer", "client").expect(409);
+  assert.deepEqual((await call("client","get","/templates/mine")).body, []);
+  assert.equal((await session()).source,"personal");
+  const stored = await models.Day.findOne({user:a.client.id,date:day});
+  assert.equal(stored.banks[source][0].done,true);
+  assert.equal((await call("peer","get","/templates/mine")).body.length,1);
+  await call("client","put","/templates/source",{source}).expect(403);
+  await remove("owner","peer").expect(200);
+  await assign("owner","peer").expect(200);
+  await remove("owner","peer").expect(200);
+  await assign("owner","peer").expect(200);
+  assert.equal((await call("peer","get","/templates/mine")).body.length,1);
+
+});
+
+test("personal attendance codes are unique, stable and preserve printed passes", async () => {
+  a.passOwner = await models.User.create({
+    name: "Naveed", email: "passes@test.local", memberId: "NAV-122034",
+    zone: "Asia/Kolkata", city: "Hyderabad",
+  });
+  const location = (await call("passOwner", "post", "/locations", {
+    name: "Home", pin: { latitude: 17, longitude: 78 }, zone: "Asia/Kolkata",
+  }).expect(200)).body;
+  assert.match(location.token, /^NAV-\d{6}$/);
+  assert.notEqual(location.token, a.passOwner.memberId);
+  const old = await models.Location.create({
+    name: "Old pass", zone: "Asia/Kolkata", user: a.passOwner.id,
+    token: randomUUID().replaceAll("-", ""), revoked: false, pin: location.pin,
+  });
+  const getPass = async () => (await call("passOwner", "get", "/me").expect(200))
+    .body.locations.find(l => l._id === old.id);
+  const [first, second] = await Promise.all([getPass(), getPass()]);
+  assert.match(first.token, /^NAV-\d{6}$/);
+  assert.equal(first.token, second.token);
+  assert.notEqual(first.token, location.token);
+  assert.equal(first.legacyToken, undefined);
+  await call("passOwner", "post", "/scan", { code: old.token, fix: fix() }).expect(200);
+  await call("passOwner", "post", "/scan", { code: first.token.toLowerCase(), fix: fix() }).expect(200);
+  await call("passOwner", "delete", "/locations/" + old.id).expect(200);
+  for (const code of [old.token, first.token])
+    await call("passOwner", "post", "/scan", { code }).expect(410);
 });

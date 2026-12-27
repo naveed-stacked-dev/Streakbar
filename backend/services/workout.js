@@ -1,9 +1,9 @@
-const { Day, Week } = require("../models");
+const { Day, Workout } = require("../models");
 const { randomUUID } = require("node:crypto");
 const { eligible } = require("./assignments");
 async function schedule(user, weekday, key) {
   if (key === "personal") {
-    const week = await Week.findOne({ user, day: weekday });
+    const week = await Workout.findOne({ user, day: weekday });
     return (week?.items || []).map((x) => ({
       ...x.toObject(),
       entryKey: "personal:" + weekday + ":" + x.id,
@@ -16,7 +16,7 @@ async function schedule(user, weekday, key) {
   return assignment.content.schedule
     .filter((d) => d.day === weekday)
     .flatMap((d) => d.items)
-    .map((x, n) => ({ ...x, entryKey: key + ":" + weekday + ":" + n }));
+    .map((x, n) => ({ ...x, entryKey: key + ":" + weekday + ":" + (x.id || n) }));
 }
 function classify(rows, reference) {
   const used = new Set(rows.map((r) => r.entryKey).filter(Boolean));

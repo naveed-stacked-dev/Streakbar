@@ -238,7 +238,7 @@ export default function Analytics({ m }: { m: Me }) {
             <p className="an-dark-sub">
               {scheduledExercises > 0
                 ? `${completedExercises} of ${scheduledExercises} exercises completed in this period (${completionPct}%).`
-                : "Log exercises in Today or Plans to see your execution rate."}
+                : "Log exercises in Today or Workouts to see your execution rate."}
             </p>
           </div>
           <CompletionRing pct={completionPct} />

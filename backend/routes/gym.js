@@ -91,6 +91,7 @@ router.get(
       ...(await metrics(req.gym, start, end)),
       assignments: (
         await Assignment.find({
+          revokedAt: null,
           gym: req.gym.id,
           effective: { $lte: day },
         }).sort({ effective: -1, createdAt: -1 })
@@ -111,8 +112,8 @@ router.put(
     await Gym.updateOne(
       { _id: req.gym.id },
       {
-        $set: { ...b, status: "pending" },
-        $push: { audit: event(req.user.id, "Listing edited and submitted") },
+        $set: b,
+        $push: { audit: event(req.user.id, "Gym profile updated") },
       },
     );
     res.json({ ok: true });
@@ -232,8 +233,11 @@ router.get(
 const offer = z.object({
   description: z.string().max(1500).optional(),
   name: str,
-  price: z.number().nonnegative().max(1e8),
-  currency: z.string().regex(/^[A-Z]{3}$/),
+  inclusions: z.array(z.string().trim().min(1).max(80)).max(40)
+    .refine(values => new Set(values.map(v => v.toLowerCase())).size === values.length, "Duplicate inclusion.")
+    .optional(),
+  price: z.number().nonnegative().max(1e8).multipleOf(0.01),
+  currency: z.literal("INR").default("INR"),
   duration: z.number().int().min(1).max(120),
   unit: z.enum(["days", "weeks", "months"]),
   archived: z.boolean().default(false),
@@ -242,9 +246,10 @@ router.post(
   "/:g/plans",
   permit("plans"),
   wrap(async (req, res) => {
-    const plan = { ...offer.parse(req.body), id: crypto.randomUUID() };
-    await Gym.updateOne(
-      { _id: req.gym.id },
+    const id = z.string().uuid().optional().parse(req.body?.requestId) || crypto.randomUUID();
+    const plan = { ...offer.parse(req.body), id };
+    const result = await Gym.updateOne(
+      { _id: req.gym.id, "offers.id": { $ne: id } },
       {
         $push: {
           offers: plan,
@@ -252,6 +257,11 @@ router.post(
         },
       },
     );
+    if (!result.matchedCount) {
+      const gym = await Gym.findOne({ _id: req.gym.id, "offers.id": id }, { "offers.$": 1 });
+      if (!gym) fail(404, "Gym unavailable.");
+      return res.json(gym.offers[0]);
+    }
     res.json(plan);
   }),
 );
@@ -259,7 +269,10 @@ router.put(
   "/:g/plans/:id",
   permit("plans"),
   wrap(async (req, res) => {
-    const plan = { ...offer.parse(req.body), id: req.params.id };
+    const previous = req.gym.offers.find(p => p.id === req.params.id);
+    if (!previous) fail(404, "Plan unavailable.");
+    const plan = { ...offer.parse(req.body), id: previous.id };
+    if (!plan.inclusions) plan.inclusions = previous.inclusions;
     const result = await Gym.updateOne(
       { _id: req.gym.id, "offers.id": plan.id },
       {
@@ -269,6 +282,23 @@ router.put(
     );
     if (!result.matchedCount) fail(404, "Plan unavailable.");
     res.json(plan);
+  }),
+);
+router.delete(
+  "/:g/plans/:id",
+  permit("plans"),
+  wrap(async (req, res) => {
+    const plan = req.gym.offers.find(p => p.id === req.params.id);
+    if (!plan) fail(404, "Plan unavailable.");
+    const result = await Gym.updateOne(
+      { _id: req.gym.id, "offers.id": plan.id },
+      {
+        $pull: { offers: { id: plan.id } },
+        $push: { audit: event(req.user.id, "Deleted plan " + plan.name) },
+      },
+    );
+    if (!result.matchedCount) fail(404, "Plan unavailable.");
+    res.json({ ok: true });
   }),
 );
 router.get(
@@ -479,11 +509,6 @@ router.post(
       );
     res.json(diet);
   }),
-);
-router.get(
-  "/:g/onboard",
-  owner,
-  wrap(async (req, res) => res.json({ id: req.gym.id, name: req.gym.name })),
 );
 router.get(
   "/:g/access",

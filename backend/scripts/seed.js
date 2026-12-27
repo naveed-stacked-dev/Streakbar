@@ -1,6 +1,6 @@
 require("dotenv").config();
 const mongoose = require("mongoose"),
-  { User, Gym, Link, Visit, Week, Note, Diet } = require("../models"),
+  { User, Gym, Link, Visit, Workout, Note, Diet } = require("../models"),
   { createUser } = require("../services/identity"),
   { localDate, offset } = require("../services/time");
 const { randomUUID } = require("node:crypto");
@@ -127,7 +127,7 @@ async function run() {
       { upsert: true },
     );
   for (let d = 0; d < 7; d++)
-    await Week.updateOne(
+    await Workout.updateOne(
       { user, day: d },
       {
         $setOnInsert: {

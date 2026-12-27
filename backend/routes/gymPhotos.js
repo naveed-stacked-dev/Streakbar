@@ -181,4 +181,27 @@ router.delete(
   }),
 );
 
+router.delete(
+  "/:slot",
+  wrap(async (req, res) => {
+    const slot = z.enum(["logo", "banner"]).parse(req.params.slot);
+    const field = singleSlots[slot];
+    const url = z.string().min(1).parse(req.body?.url);
+    const removed = await Gym.updateOne(
+      {
+        _id: req.gym.id,
+        staff: { $elemMatch: { user: req.user.id, role: "owner" } },
+        [field]: url,
+      },
+      {
+        $unset: { [field]: 1 },
+        $push: { audit: event(req.user.id, "Removed gym " + slot + " image") },
+      },
+    );
+    if (!removed.modifiedCount)
+      fail(409, "The image changed. Refresh the page and try again.");
+    res.json({ ok: true });
+  }),
+);
+
 module.exports = router;

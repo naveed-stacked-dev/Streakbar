@@ -54,6 +54,14 @@ router.get(
   }),
 );
 router.get(
+  "/pending-gyms",
+  wrap(async (_req, res) => {
+    res.json(await Gym.find({ status: "pending" })
+      .select("name city locality createdAt")
+      .sort({ createdAt: -1 }).lean());
+  }),
+);
+router.get(
   "/gyms/:id",
   wrap(async (req, res) => {
     const gym = await Gym.findById(req.params.id);

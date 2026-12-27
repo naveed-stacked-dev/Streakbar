@@ -1,6 +1,14 @@
-﻿"use client";
+"use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ImagePlus,
+  Pencil,
+  Trash2,
+} from "lucide-react";
+import { Modal } from "./shared/UI";
 import { api } from "./shared/api";
 import type { Gym } from "./shared/types";
 
@@ -50,6 +58,8 @@ export default function GymImages({
   gym: Gym;
   reload: () => Promise<void>;
 }) {
+  const [editing, edit] = useState<"banner" | "logo">();
+  const gallery = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -93,6 +103,7 @@ export default function GymImages({
         await api(path + "/confirm", "POST", { uploadId: ticket.uploadId });
         saved++;
       }
+      if (slot !== "ambience") edit(undefined);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -107,14 +118,20 @@ export default function GymImages({
     }
   }
 
-  async function remove(url: string) {
+  async function remove(slot: Slot, url: string) {
+    if (
+      busy ||
+      !window.confirm("Remove this " + labels[slot] + " from your gym profile?")
+    )
+      return;
     setBusy(true);
     setError("");
     setStatus("");
     try {
-      await api(path + "/ambience", "DELETE", { url });
+      await api(path + "/" + slot, "DELETE", { url });
       await reload();
-      setStatus("Ambience photo removed from your profile.");
+      edit(undefined);
+      setStatus("Image removed from your profile.");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -122,74 +139,380 @@ export default function GymImages({
     }
   }
 
-  function picker(slot: Slot, label: string) {
+  function pencil(slot: "logo" | "banner") {
     return (
-      <label className="field">
-        {label}
-        <input
-          type="file"
-          accept={imageTypes}
-          multiple={slot === "ambience"}
-          disabled={busy}
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            e.target.value = "";
-            void upload(slot, files);
-          }}
-        />
-      </label>
+      <button
+        type="button"
+        className="gp-photo-pencil"
+        aria-label={"Edit " + labels[slot]}
+        title={"Edit " + labels[slot]}
+        disabled={busy}
+        onClick={() => {
+          setStatus("");
+          setError("");
+          edit(slot);
+        }}
+      >
+        <Pencil size={16} />
+      </button>
     );
   }
 
+  const notice = (
+    <>
+      {status && (
+        <p role="status" className="gp-status-msg">
+          <CheckCircle2 size={15} />
+          {status}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="gp-alert-error">
+          <AlertCircle size={15} />
+          {error}
+        </p>
+      )}
+    </>
+  );
+
   return (
-    <section className="foot">
-      <h2>Gym profile images</h2>
-      <p className="muted">JPG, PNG, or WebP. Up to 10 MB per image.</p>
-      <div className="grid2">
-        <section>
-          {gym.logoUrl && (
-            <img
-              className="gymImageLogo"
-              src={gym.logoUrl}
-              alt="Current gym logo"
-            />
-          )}
-          {picker("logo", "Profile logo")}
-        </section>
-        <section>
+    <>
+      <section
+        className="card gp-card gp-account-profile"
+        aria-label="Gym profile"
+      >
+        <div className="gp-banner-wrap">
           <img
-            className="gymImageBanner"
-            src={gym.bannerUrl || gym.photos[0] || "/photos/club.jpg"}
-            alt="Current gym banner"
+            className="gp-account-banner"
+            src={gym.bannerUrl || gym.photos?.[0] || "/photos/club.jpg"}
+            alt={gym.name + " banner"}
           />
-          {picker("banner", "Banner image")}
-        </section>
-      </div>
-      <div className="foot">
-        {picker("ambience", "Ambience photos")}
-        <p className="muted">{ambience.length} of 20 ambience uploads used</p>
+          {pencil("banner")}
+        </div>
+        <div className="gp-account-summary">
+          <div className="gp-avatar-wrap">
+            <div className="gp-account-avatar">
+              {gym.logoUrl ? (
+                <img src={gym.logoUrl} alt={gym.name + " profile image"} />
+              ) : (
+                <span aria-hidden="true">
+                  {gym.name
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((word) => word[0])
+                    .join("")
+                    .toUpperCase()}
+                </span>
+              )}
+            </div>
+            {pencil("logo")}
+          </div>
+          <div>
+            <p className="eyebrow">
+              <i />
+              Gym profile
+            </p>
+            <h2>{gym.name}</h2>
+            <p className="gp-account-bio">
+              {gym.bio?.trim() ||
+                "Add a gym bio in Club details to introduce your gym."}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {editing && (
+        <Modal
+          title={"Edit " + labels[editing]}
+          close={() => {
+            edit(undefined);
+            setError("");
+          }}
+        >
+          <PhotoEditor
+            slot={editing}
+            current={editing === "logo" ? gym.logoUrl : gym.bannerUrl}
+            busy={busy}
+            save={(file) => upload(editing, [file])}
+            remove={(url) => remove(editing, url)}
+          />
+          {notice}
+        </Modal>
+      )}
+      <section className="card gp-card gp-images-section">
+        <div className="gp-gallery-heading">
+          <div>
+            <p className="eyebrow">
+              <i />
+              Ambience photos
+            </p>
+            <h2>Visual gallery</h2>
+          </div>
+          <span className="gp-badge gp-tabular">
+            {ambience.length} / 20 used
+          </span>
+        </div>
+        <input
+          hidden
+          type="file"
+          ref={gallery}
+          accept={imageTypes}
+          multiple
+          aria-label="Ambience photos"
+          disabled={busy}
+          onChange={(e) => {
+            const files = Array.from(e.target.files || []);
+            e.target.value = "";
+            void upload("ambience", files);
+          }}
+        />
         <div className="ambienceEditor">
           {ambience.map((url, index) => (
-            <figure key={url}>
+            <figure key={url} className="gp-ambience-card">
               <img src={url} alt={`Ambience photo ${index + 1}`} />
               <button
                 type="button"
-                className="textbtn"
+                className="gp-ambience-remove"
+                aria-label={`Remove photo ${index + 1}`}
                 disabled={busy}
-                onClick={() => void remove(url)}
+                onClick={() => void remove("ambience", url)}
               >
-                Remove photo {index + 1}
+                <Trash2 size={14} /> Remove
               </button>
             </figure>
           ))}
         </div>
+        <div className="gp-gallery-upload">
+          <div>
+            <b>Show members your space</b>
+            <p className="gp-section-sub">JPG, PNG or WebP up to 10 MB each.</p>
+          </div>
+          <button
+            type="button"
+            className="primary gp-shadow-btn"
+            disabled={busy || ambience.length >= 20}
+            onClick={() => gallery.current?.click()}
+          >
+            <ImagePlus size={17} /> Add photos
+          </button>
+        </div>
+        {!editing && notice}
+      </section>
+    </>
+  );
+}
+
+const labels = {
+  logo: "profile image",
+  banner: "banner",
+  ambience: "ambience photo",
+};
+
+function PhotoEditor({
+  slot,
+  current,
+  busy,
+  save,
+  remove,
+}: {
+  slot: "logo" | "banner";
+  current?: string;
+  busy: boolean;
+  save: (file: File) => Promise<void>;
+  remove: (url: string) => Promise<void>;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File>();
+  const [preview, setPreview] = useState("");
+  const [error, setError] = useState("");
+  const [crop, setCrop] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [x, setX] = useState(50);
+  const [y, setY] = useState(50);
+  const [processing, setProcessing] = useState(false);
+  const locked = busy || processing;
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  const src = preview || current;
+  async function submit() {
+    if (!src || locked) return;
+    setProcessing(true);
+    setError("");
+    try {
+      if (!crop && file) return await save(file);
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.src = src;
+      await img.decode();
+      const ratio = slot === "logo" ? 1 : 4;
+      const width =
+        Math.min(img.naturalWidth, img.naturalHeight * ratio) / zoom;
+      const height = width / ratio;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(
+        ratio,
+        Math.round(Math.min(width, slot === "logo" ? 800 : 2000) / ratio) *
+          ratio,
+      );
+      canvas.height = canvas.width / ratio;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw Error();
+      ctx.drawImage(
+        img,
+        ((img.naturalWidth - width) * x) / 100,
+        ((img.naturalHeight - height) * y) / 100,
+        width,
+        height,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/png"),
+      );
+      if (!blob) throw Error();
+      await save(new File([blob], slot + ".png", { type: blob.type }));
+    } catch {
+      setError(
+        "Could not crop this image. Choose the original file from your device and try again.",
+      );
+    } finally {
+      setProcessing(false);
+    }
+  }
+  return (
+    <div className="gp-photo-editor">
+      {src && (
+        <div className={"gp-photo-preview gp-preview-" + slot}>
+          <img
+            src={src}
+            alt={labels[slot] + " preview"}
+            style={{
+              objectFit: crop || slot === "banner" ? "cover" : "contain",
+              objectPosition: x + "% " + y + "%",
+              transformOrigin: x + "% " + y + "%",
+              transform: "scale(" + zoom + ")",
+            }}
+          />
+        </div>
+      )}
+      <input
+        hidden
+        type="file"
+        aria-label={"Choose " + labels[slot]}
+        ref={input}
+        accept={imageTypes}
+        disabled={locked}
+        onChange={(e) => {
+          const chosen = e.target.files?.[0];
+          e.target.value = "";
+          if (!chosen) return;
+          if (
+            !imageTypes.split(",").includes(chosen.type) ||
+            !chosen.size ||
+            chosen.size > imageLimit
+          ) {
+            setError("Choose a JPG, PNG or WebP file up to 10 MB.");
+            return;
+          }
+          setFile(chosen);
+          setError("");
+          setCrop(false);
+          setX(50);
+          setY(50);
+          setZoom(1);
+        }}
+      />
+      {crop && (
+        <fieldset disabled={locked} className="gp-crop-controls">
+          <label>
+            Zoom
+            <input
+              type="range"
+              min="1"
+              max="3"
+              step="0.05"
+              value={zoom}
+              onChange={(e) => setZoom(+e.target.value)}
+            />
+          </label>
+          <label>
+            Horizontal
+            <input
+              type="range"
+              value={x}
+              onChange={(e) => setX(+e.target.value)}
+            />
+          </label>
+          <label>
+            Vertical
+            <input
+              type="range"
+              value={y}
+              onChange={(e) => setY(+e.target.value)}
+            />
+          </label>
+        </fieldset>
+      )}
+      <p className="gp-section-sub">JPG, PNG or WebP up to 10 MB.</p>
+      <div className="gp-photo-actions">
+        <button
+          type="button"
+          disabled={locked}
+          className="secondary"
+          onClick={() => input.current?.click()}
+        >
+          <ImagePlus size={16} />
+          {src ? "Replace image" : "Upload image"}
+        </button>
+        {src && (
+          <button
+            type="button"
+            disabled={locked}
+            className="secondary"
+            onClick={() => {
+              setCrop(!crop);
+              setZoom(1);
+              setX(50);
+              setY(50);
+            }}
+          >
+            {crop ? "Reset crop" : "Crop"}
+          </button>
+        )}
+        {current && !file && !crop && (
+          <button
+            type="button"
+            className="secondary gp-photo-delete"
+            disabled={locked}
+            onClick={() => void remove(current)}
+          >
+            <Trash2 size={15} />
+            Remove
+          </button>
+        )}
       </div>
-      {status && <p role="status">{status}</p>}
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className="gp-alert-error">
           {error}
         </p>
       )}
-    </section>
+      {(file || crop) && (
+        <button
+          type="button"
+          className="primary"
+          disabled={locked}
+          onClick={() => void submit()}
+        >
+          Save image
+        </button>
+      )}
+    </div>
   );
 }

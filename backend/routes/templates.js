@@ -26,7 +26,9 @@ const meal = z
     estimated: z.boolean().optional(),
     mode: z.enum(["estimated", "manual", "unknown"]).optional(),
     quantity: z.number().finite().positive().optional(),
-    unit: z.enum(["g", "kg", "ml", "L", "cup", "tbsp", "tsp", "serving", "piece"]).optional(),
+    unit: z
+      .enum(["g", "kg", "ml", "L", "cup", "tbsp", "tsp", "serving", "piece"])
+      .optional(),
     gramsPerUnit: z.number().positive().finite().optional(),
     reference: nutrients.optional(),
     foodId: z.number().int().positive().optional(),
@@ -72,7 +74,11 @@ const meal = z
         (row.unit === "kg" ? 1000 : row.unit === "g" ? 1 : row.gramsPerUnit);
       if (
         nutrientKeys.some(
-          (k) => Math.abs(row[k] - ((row.customReference?.[k] ?? row.reference[k]) * grams) / 100) > 0.051,
+          (k) =>
+            Math.abs(
+              row[k] -
+                ((row.customReference?.[k] ?? row.reference[k]) * grams) / 100,
+            ) > 0.051,
         )
       )
         invalid("Nutrition does not match the portion.");
@@ -191,7 +197,8 @@ router.get(
       pageSize: "20",
       dataType: "Foundation,SR Legacy",
     }).toString();
-    if (Date.now() < providerRetry) fail(429, "Food database request limit reached. Try again later.");
+    if (Date.now() < providerRetry)
+      fail(429, "Food database request limit reached. Try again later.");
     const result = await fetch(url, {
       signal: AbortSignal.timeout(10000),
     }).catch(() => null);
@@ -285,6 +292,7 @@ router.use(
       (grant.role !== "trainer" && !rights(g, req.user.id).includes("plans"))
     )
       fail(403, "Plan management required.");
+    req.canWorkout = ["owner", "trainer"].includes(grant.role);
     req.gym = g;
     req.scope = {
       gym: g.id,
@@ -293,21 +301,65 @@ router.use(
     next();
   }),
 );
+function workoutAccess(req) {
+  if (!req.canWorkout) fail(403, "Owner or trainer access required.");
+}
+function activePeriod(day) {
+  return {
+    periods: {
+      $elemMatch: {
+        state: "accepted",
+        start: { $lte: day },
+        end: { $gte: day },
+      },
+    },
+  };
+}
+function parsePlan(req) {
+  const content = data.parse(req.body);
+  if (content.kind === "workout") {
+    workoutAccess(req);
+    const days = new Set(),
+      ids = new Set();
+    for (const row of content.schedule) {
+      if (days.has(row.day)) fail(400, "Duplicate weekday.");
+      days.add(row.day);
+      for (const exercise of row.items) {
+        exercise.id ||= randomUUID();
+        if (ids.has(exercise.id)) fail(400, "Duplicate exercise ID.");
+        ids.add(exercise.id);
+      }
+    }
+  }
+  return content;
+}
 router.get(
   "/:g",
   wrap(async (req, res) => {
+    const kind = z.enum(["diet", "workout"]).optional().parse(req.query.kind);
+    if (kind === "workout") workoutAccess(req);
+    const day = localDate(new Date(), req.gym.zone);
+    const filter =
+      kind || !req.canWorkout ? { "content.kind": kind || "diet" } : {};
     const links = await Link.find({
       ...req.scope,
-      "periods.state": "accepted",
+      ...(kind === "workout"
+        ? activePeriod(day)
+        : { "periods.state": "accepted" }),
     });
     const users = await require("../models")
       .User.find({ _id: { $in: links.map((l) => l.user) } })
       .select("name memberId");
     res.json({
-      templates: await Template.find({ gym: req.gym.id }),
+      day,
+      templates: await Template.find({ gym: req.gym.id, ...filter }).sort({
+        updatedAt: -1,
+      }),
       members: users,
       assignments: await Assignment.find({
+        revokedAt: null,
         gym: req.gym.id,
+        ...filter,
         user: { $in: users.map((u) => u.id) },
       }).sort({ effective: -1, createdAt: -1 }),
     });
@@ -316,21 +368,66 @@ router.get(
 router.post(
   "/:g",
   wrap(async (req, res) => {
-    const content = data.parse(req.body);
+    const content = parsePlan(req);
     res.json(await Template.create({ gym: req.gym.id, content }));
   }),
 );
 router.put(
   "/:g/:id",
   wrap(async (req, res) => {
-    const content = data.parse(req.body);
+    const content = parsePlan(req);
     const t = await Template.findOneAndUpdate(
-      { _id: req.params.id, gym: req.gym.id },
+      { _id: req.params.id, gym: req.gym.id, "content.kind": content.kind },
       { $set: { content } },
       { new: true },
     );
     if (!t) fail(404, "Template unavailable.");
+    // Keep the assignment ID stable for tracking. Drafts and archives retain the last published schedule.
+    if (content.kind === "workout" && content.status === "published") {
+      await Assignment.updateMany(
+        {
+          revokedAt: null,
+          gym: req.gym.id,
+          template: t.id,
+          "content.kind": "workout",
+          $or: [
+            { publishedAt: { $exists: false } },
+            { publishedAt: { $lt: t.updatedAt } },
+          ],
+        },
+        { $set: { content, publishedAt: t.updatedAt } },
+      );
+    }
     res.json(t);
+  }),
+);
+router.delete(
+  "/:g/:id/assign/:user",
+  wrap(async (req, res) => {
+    workoutAccess(req);
+    const { user, id } = req.params;
+    const day = localDate(new Date(), req.gym.zone);
+    if (!(await Link.exists({ ...req.scope, user, ...activePeriod(day) })))
+      fail(403, "Choose an authorized active member.");
+
+    // Retire superseded workouts too, so an older plan cannot become active again.
+    const scope = {
+      gym: req.gym.id,
+      user,
+      "content.kind": "workout",
+      effective: { $lte: day },
+      revokedAt: null,
+    };
+    const records = await Assignment.find(scope)
+      .select("template")
+      .sort({ effective: -1, createdAt: -1 });
+    if (records[0]?.template !== id)
+      fail(409, "Workout assignment changed. Refresh and try again.");
+    await Assignment.updateMany(
+      { ...scope, _id: { $in: records.map((row) => row.id) } },
+      { $set: { revokedAt: new Date() } },
+    );
+    res.json({ ok: true });
   }),
 );
 router.post(
@@ -349,6 +446,13 @@ router.post(
       "content.status": "published",
     });
     if (!t) fail(404, "Choose a published template.");
+    if (t.content.kind === "workout") {
+      workoutAccess(req);
+      if (
+        !(await Link.exists({ ...req.scope, user, ...activePeriod(effective) }))
+      )
+        fail(403, "Choose a member enrolled on the start date.");
+    }
     const key = {
       gym: req.gym.id,
       user,
@@ -360,7 +464,14 @@ router.post(
     try {
       a = await Assignment.findOneAndUpdate(
         key,
-        { $setOnInsert: { ...key, content: t.content } },
+        {
+          $unset: { revokedAt: 1 },
+          $setOnInsert: {
+            ...key,
+            publishedAt: t.updatedAt,
+            content: t.content,
+          },
+        },
         { new: true, upsert: true, setDefaultsOnInsert: true },
       );
     } catch (e) {
@@ -374,7 +485,7 @@ router.post(
       a.id,
       "Training plan assigned",
       t.content.name,
-      "Plans",
+      "Workouts",
       "assignment",
     );
     res.json(a);

@@ -5,7 +5,7 @@ const {
   Gym,
   Visit,
   Note,
-  Week,
+  Workout,
   Day,
   Diet,
   Location,
@@ -17,6 +17,27 @@ const { decide, records, checkin } = require("../controllers/membership");
 const { localDate, streak } = require("../services/time");
 const { activeToday, schedule } = require("../services/workout");
 const cache = require("../services/cache");
+const { withAttendanceCode, userIdPattern } = require("../services/identity");
+
+async function personalLocations(user) {
+  const scope = { user: user.id, revoked: false };
+  const locations = await Location.find(scope);
+  // Upgrade old passes once while keeping their printed QR codes scannable.
+  const passes = await Promise.all(locations.map(async (place) => {
+    if (userIdPattern.test(place.token)) return place;
+    const key = { ...scope, _id: place.id };
+    const updated = await withAttendanceCode(user, (token) =>
+      Location.findOneAndUpdate(
+        { ...key, token: place.token },
+        { $set: { token, legacyToken: place.token } },
+        { new: true },
+      ),
+    );
+    return updated || Location.findOne(key);
+  }));
+  return passes.filter(Boolean);
+}
+
 router.use(auth);
 router.get(
   "/me",
@@ -35,18 +56,18 @@ router.get(
       diets,
       locations,
     ] = await Promise.all([
-      Gym.find({ "staff.user": user }).select("name staff zone").lean(),
+      Gym.find({ "staff.user": user }).select("name staff zone city").lean(),
       records({ user }),
       Visit.find({ user }).sort({ at: -1 }),
       Note.find({ user }),
-      Week.find({ user }),
+      Workout.find({ user }),
       activeToday(user, day),
       Day.find({ user, date: { $lt: day } }).sort({ date: -1 }),
       Diet.find({ user, published: true }).sort({
         effective: -1,
         createdAt: -1,
       }),
-      Location.find({ user, revoked: false }),
+      personalLocations(u),
     ]);
     const invites = await Gym.find({ "invites.user": user })
       .select("name invites")
@@ -61,11 +82,13 @@ router.get(
       gyms: gyms.map((g) => ({
         id: g._id,
         name: g.name,
+        city: g.city,
         role: g.staff.find((s) => s.user === user).role,
       })),
       links: links.map(({ audit, ...rest }) => rest),
       visits,
       notes,
+      workouts: week,
       week,
       session: {
         date: session.date,
@@ -149,6 +172,7 @@ router.put(
         name: str,
         phone: z.string().max(32).optional(),
         heightCm: measurement(300),
+        heightUnit: z.enum(["cm", "ft"]).optional(),
         weightKg: measurement(1000),
         gender: z.enum(["", "Male", "Female", "Non-binary", "Other"]).optional(),
         city: str,
@@ -181,12 +205,9 @@ router.post(
       })
       .parse(req.body);
     res.json(
-      await Location.create({
-        ...b,
-        user: req.user.id,
-        token: "P-" + crypto.randomBytes(5).toString("hex").toUpperCase(),
-        revoked: false,
-      }),
+      await withAttendanceCode(req.user, (token) =>
+        Location.create({ ...b, user: req.user.id, token, revoked: false }),
+      ),
     );
   }),
 );
@@ -206,13 +227,16 @@ router.post(
   wrap(async (req, res) => {
     const { code } = z.object({ code: str }).parse(req.body);
     let place, kind;
-    if (code.startsWith("gym-")) {
+    if (code.startsWith("gym-") && !userIdPattern.test(code)) {
       const id = await cache.get("streakbar:scan:" + code);
       if (id) place = await Gym.findById(id);
       kind = "gym";
     } else {
       place = await Location.findOne({
-        token: code,
+        $or: [
+          { token: userIdPattern.test(code) ? code.toUpperCase() : code },
+          { legacyToken: code },
+        ],
         user: req.user.id,
         revoked: false,
       });
@@ -245,7 +269,7 @@ router.put(
   }),
 );
 router.put(
-  "/week/:day",
+  ["/workouts/:day", "/week/:day"],
   wrap(async (req, res) => {
     const day = z.coerce.number().int().min(0).max(6).parse(req.params.day);
     const items = z
@@ -253,7 +277,7 @@ router.put(
       .max(80)
       .parse(req.body.items)
       .map((i) => ({ ...i, id: i.id || crypto.randomUUID() }));
-    await Week.updateOne(
+    await Workout.updateOne(
       { user: req.user.id, day },
       { $set: { items } },
       { upsert: true },
@@ -287,8 +311,9 @@ router.post(
       const row =
         source === "personal"
           ? rows.find((i) => i.id === b.id)
+          : b.id ? rows.find((i) => i.id === b.id)
           : rows[z.number().int().nonnegative().parse(req.body.index)];
-      if (!row) fail(404, "Plan row changed. Refresh Plans.");
+      if (!row) fail(404, "Workout changed. Refresh Workouts.");
       entry = { ...row, id: crypto.randomUUID(), origin: "plan", done: false };
     }
     const query = { _id: session.id, source: session.source || null };

@@ -11,7 +11,7 @@ const {
   Link,
   Visit,
   Day,
-  Week,
+  Workout,
   Location,
   Note,
   Diet,
@@ -156,9 +156,10 @@ async function run() {
   await a.getByRole("button", { name: "Copy Gym ID", exact: false }).waitFor();
   console.log("Admin approved new owner listing");
   await button(o, "Membership Plans");
-  await o.getByLabel("Plan name", { exact: true }).fill("Day access");
-  await o.getByLabel("Price", { exact: true }).fill("99");
-  await o.getByLabel("Unit", { exact: true }).selectOption("days");
+  await button(o, "Create Plan");
+  await o.getByLabel("Plan name", { exact: true }).fill("Monthly access");
+  await o.getByLabel("Price (INR)", { exact: true }).fill("99");
+
   await button(o, "Save plan");
   await o.getByText("Plan saved.", { exact: true }).waitFor();
   await button(o, "Enrollment");
@@ -331,25 +332,20 @@ async function run() {
   await t.getByText(/Browser member · Assigned breakfast · /).waitFor();
   await memberPage("Today");
   await u.getByRole("heading", { name: "Assigned breakfast" }).waitFor();
-  await t.getByLabel("Edit template").selectOption("");
-
-  await t
-    .locator('select:has(option:text-is("workout"))')
-    .selectOption("workout");
-  await t.getByLabel("Name", { exact: true }).fill("Browser strength");
-  await t.getByLabel("Description", { exact: true }).fill("Test workout");
-  await t.getByLabel("Weight category or range").fill("All");
-  await t
-    .locator('textarea[name="schedule"]')
-    .fill(new Date(day + "T12:00Z").getUTCDay() + " | Test squat | 2 | 8 |");
-  await t.locator('select[name="status"]').selectOption("published");
-  await button(t, "Save template");
-  await t
-    .getByLabel("Edit template")
-    .selectOption({ label: "Browser strength · published" });
-  await t.getByLabel("Effective date").fill(day);
-  await button(t, "Assign template");
-  await t.getByText(/Browser member · Browser strength · /).waitFor();
+  await button(t, "Workouts");
+  await button(t, "Create workout");
+  await t.getByLabel("Workout name").fill("Browser strength");
+  await button(t, "Add exercise");
+  const exercise = t.locator("dialog");
+  await exercise.getByLabel("Exercise", { exact: true }).fill("Test squat");
+  await exercise.getByLabel("Sets").fill("2");
+  await exercise.getByLabel("Reps").fill("8");
+  await button(exercise, "Add exercise");
+  await button(t, "Save workout");
+  await button(t, "Assign");
+  await t.getByRole("checkbox", { name: /Browser member/ }).check();
+  await button(t, "Assign workout (1)");
+  await t.getByText("1 assigned", { exact: true }).waitFor();
   await button(u, "Notifications");
   await u
     .getByText("Training plan assigned", { exact: true })
@@ -362,8 +358,8 @@ async function run() {
     .waitFor({ state: "detached" });
   await button(u, "Close");
   await button(u, "Open navigation");
-  await button(u, "Plans");
-  await button(u, "Use assigned plan for Today");
+  await button(u, "Workouts");
+  await button(u, "Use assigned workout for Today");
   await u.getByText("Current Today source", { exact: true }).waitFor();
   await button(u, "Open navigation");
   await button(u, "Today");
@@ -382,13 +378,13 @@ async function run() {
     { id: randomUUID(), name: "Cable row", sets: 3, reps: 9 },
     { id: randomUUID(), name: "Cable row", sets: 2, reps: 6 },
   ];
-  await Week.updateOne(
+  await Workout.updateOne(
     { user: ids.member.id, day: new Date(day + "T12:00Z").getUTCDay() },
     { $set: { items: testRows } },
     { upsert: true },
   );
-  await memberPage("Plans");
-  await button(u, "Use personal plan for Today");
+  await memberPage("Workouts");
+  await button(u, "Use personal workout for Today");
   await u.getByText("Personal checklist restored.", { exact: true }).waitFor();
   await button(u, "View today’s workout");
   await u
@@ -409,8 +405,8 @@ async function run() {
   await button(u, "Remove Test press from Today");
   await u.reload();
   await u.getByText(/Your checklist is empty/).waitFor();
-  await memberPage("Plans");
-  await button(u, "Use personal plan for Today");
+  await memberPage("Workouts");
+  await button(u, "Use personal workout for Today");
   await u.getByText("Personal checklist restored.", { exact: true }).waitFor();
   await button(u, "View today’s workout");
   await u.reload();
@@ -434,7 +430,7 @@ async function run() {
       remaining,
     );
   }
-  await memberPage("Plans");
+  await memberPage("Workouts");
   await u
     .getByRole("button", { name: "Add to Today", exact: true })
     .last()
@@ -449,8 +445,8 @@ async function run() {
       .count(),
     1,
   );
-  await memberPage("Plans");
-  await button(u, "Use personal plan for Today");
+  await memberPage("Workouts");
+  await button(u, "Use personal workout for Today");
   await u.getByText("Personal checklist restored.", { exact: true }).waitFor();
   await button(u, "View today’s workout");
   await u.reload();
@@ -487,7 +483,7 @@ run()
   .finally(async () => {
     await browser?.close();
     if (mongoose.connection.readyState === 1) {
-      for (const model of [Link, Visit, Day, Week, Location, Note, Diet])
+      for (const model of [Link, Visit, Day, Workout, Location, Note, Diet])
         await model.deleteMany({ user: { $in: created } });
       const club = await Gym.findOne({ name, "staff.user": { $in: created } });
       if (club) {

@@ -1,9 +1,19 @@
-﻿"use client";
+"use client";
 import { useState, useEffect } from "react";
-import { api, field, library } from "./api";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ClipboardList,
+  Dumbbell,
+  Plus,
+  Salad,
+  Send,
+} from "lucide-react";
+import { api, field } from "./api";
 import { DietFields, PlanStats, type DietContent } from "./DietEditor";
 import { Form, Field } from "./UI";
 import type { Item, Me, Action } from "./types";
+
 type Content = DietContent & {
   name: string;
   description: string;
@@ -19,6 +29,7 @@ type Content = DietContent & {
 };
 type Template = { _id: string; content: Content };
 type Assigned = Template & { effective: string; user: string; gymName: string };
+
 export function Templates({ gym }: { gym: string }) {
   const path = "/templates/" + gym,
     [data, load] = useState<{
@@ -28,18 +39,20 @@ export function Templates({ gym }: { gym: string }) {
     }>(),
     [id, select] = useState(""),
     [opened, open] = useState(false),
-    [kind, type] = useState("diet"),
+
     [error, err] = useState("");
   const t = data?.templates.find((t) => t._id === id)?.content;
+
   useEffect(() => {
-    api<NonNullable<typeof data>>(path)
+    api<NonNullable<typeof data>>(path + "?kind=diet")
       .then(load)
       .catch((e) => err(e.message));
   }, [path]);
+
   async function save(url: string, method: string, b: unknown) {
     try {
       await api(url, method, b);
-      load(await api(path));
+      load(await api(path + "?kind=diet"));
       err("Saved.");
       return true;
     } catch (e) {
@@ -47,241 +60,236 @@ export function Templates({ gym }: { gym: string }) {
       return false;
     }
   }
+
   return (
-    <section className="card">
-      <h2>Diet plans and workout templates</h2>
-      {!opened && (
-        <>
-          {!data && !error && <p role="status">Loading plans?</p>}
-          {data && !data.templates.length && (
-            <p>Create your first reusable plan.</p>
-          )}
-          <div className="grid2">
-            {data?.templates.map((p) => (
-              <article key={p._id} className="card">
-                <h3>{p.content.name}</h3>
-                {p.content.kind === "workout" && (
-                  <p>
-                    {p.content.goal || p.content.goals.join(", ")} ·{" "}
-                    {p.content.dietType || p.content.kind}
-                  </p>
-                )}
-                <p>{p.content.description}</p>
-                {p.content.kind === "diet" && <PlanStats plan={p.content} />}
-                <button
-                  className="textbtn"
-                  onClick={() => {
-                    open(true);
-                    select(p._id);
-                    type(p.content.kind);
-                  }}
-                >
-                  Edit / assign
-                </button>
-              </article>
-            ))}
+    <div className="gp-templates-page">
+      <section className="card gp-card">
+        <div className="cardtop">
+          <div>
+            <p className="eyebrow">
+              <i />
+              Reusable library
+            </p>
+            <h2>Diet plans</h2>
           </div>
-          <button
-            className="primary"
-            onClick={() => {
-              open(true);
-              select("");
-              type("diet");
-            }}
-          >
-            + Create Diet Plan
-          </button>
-        </>
-      )}
-      {opened && (
-        <>
-          <button
-            onClick={() => {
-              if (confirm("Discard unsaved changes and return to plans?"))
-                open(false);
-            }}
-          >
-            Back to plans
-          </button>
-          <Form
-            key={id}
-            label="Save template"
-            submit={async (f) => {
-              const lines = (k: string) =>
-                field(f, k)
-                  .split("\n")
-                  .map((s) => s.trim())
-                  .filter(Boolean);
-              const schedule = Array.from({ length: 7 }, (_, day) => ({
-                day,
-                items: lines("schedule")
-                  .filter((s) => Number(s.split("|")[0]) === day)
-                  .map((s) => {
-                    const [, name, sets, reps, minutes] = s
-                      .split("|")
-                      .map((v) => v.trim());
-                    return {
-                      name,
-                      sets: sets ? Number(sets) : undefined,
-                      reps: reps ? Number(reps) : undefined,
-                      minutes: minutes ? Number(minutes) : undefined,
-                    };
-                  }),
-              }));
-              const saved = await save(
-                path + (id ? "/" + id : ""),
-                id ? "PUT" : "POST",
-                {
-                  ...Object.fromEntries(f),
-                  weight: field(f, "weight") || "All",
-                  kind,
-                  goals: f.getAll("goals"),
-                  dailyTargets:
-                    kind === "diet"
-                      ? JSON.parse(String(f.get("dailyTargets")))
-                      : undefined,
-                  meals:
-                    kind === "diet"
-                      ? JSON.parse(String(f.get("foodRows")))
-                      : [],
-                  schedule,
-                  difficulty: field(f, "difficulty") || "beginner",
-                  focus: field(f, "focus") || "both",
-                },
-              );
-              if (saved) open(false);
-            }}
-          >
-            <label>
-              Type
-              <select value={kind} onChange={(e) => type(e.target.value)}>
-                <option>diet</option>
-                <option>workout</option>
-              </select>
-            </label>
-            <Field name="name" label="Name" value={t?.name} />
-            {kind === "workout" ? (
-              <>
-                <Field
-                  name="description"
-                  label="Description"
-                  value={t?.description}
-                />
-                <Field
-                  name="weight"
-                  label="Weight category or range"
-                  required={kind === "workout"}
-                  value={t?.weight}
-                />
-                <label>
-                  Goals
-                  <select name="goals" multiple defaultValue={t?.goals}>
-                    {["bulk", "lean", "weight loss"].map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            ) : (
-              <input
-                type="hidden"
-                name="description"
-                value={t?.description || ""}
-              />
-            )}
-            {kind === "diet" ? (
-              <DietFields plan={t} />
-            ) : (
-              <>
-                <label>
-                  Difficulty
-                  <select name="difficulty" defaultValue={t?.difficulty}>
-                    {["beginner", "intermediate", "advanced"].map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Focus
-                  <select name="focus" defaultValue={t?.focus}>
-                    {["cardio", "strength", "both"].map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                  </select>
-                </label>
-                <details>
-                  <summary>Exercise library</summary>
-                  {library.join(", ")}
-                </details>
-                <label>
-                  Schedule (weekday 0–6, Sunday first | exercise | sets | reps |
-                  minutes)
-                  <textarea
-                    name="schedule"
-                    required
-                    defaultValue={t?.schedule
-                      .flatMap((d) =>
-                        d.items.map((i) =>
-                          [d.day, i.name, i.sets, i.reps, i.minutes].join(
-                            " | ",
-                          ),
-                        ),
-                      )
-                      .join("\n")}
-                  />
-                </label>
-              </>
-            )}
-            <label>
-              Notes
-              <textarea name="notes" defaultValue={t?.notes} />
-            </label>
-            <label>
-              Status
-              <select
-                aria-label="Status"
-                name="status"
-                defaultValue={t?.status}
-              >
-                {["draft", "published", "archived"].map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-          </Form>
-          {t?.status === "published" && (
-            <Form
-              label="Assign template"
-              submit={(f) =>
-                save(path + "/" + id + "/assign", "POST", Object.fromEntries(f))
-              }
+          {!opened && (
+            <button
+              type="button"
+              className="primary gp-shadow-btn"
+              onClick={() => {
+                open(true);
+                select("");
+
+              }}
             >
+              <Plus size={15} />
+              + Create Diet Plan
+            </button>
+          )}
+        </div>
+
+        {!opened && (
+          <>
+            {!data && !error && (
+              <p role="status" className="muted">
+                Loading plans…
+              </p>
+            )}
+            {data && !data.templates.length && (
+              <div className="gp-empty-box">
+                <Salad size={24} />
+                <p>Create your first reusable plan.</p>
+              </div>
+            )}
+            <div className="gp-template-grid">
+              {data?.templates.map((p) => (
+                <article key={p._id} className="gp-template-card">
+                  <div className="gp-template-head">
+                    <span
+                      className={
+                        "gp-badge " +
+                        (p.content.kind === "diet" ? "is-orange" : "is-dark")
+                      }
+                    >
+                      {p.content.kind === "diet" ? (
+                        <Salad size={12} />
+                      ) : (
+                        <Dumbbell size={12} />
+                      )}
+                      {p.content.kind}
+                    </span>
+                    <span
+                      className={
+                        "gp-status-pill is-" +
+                        (p.content.status || "draft").toLowerCase()
+                      }
+                    >
+                      {p.content.status || "draft"}
+                    </span>
+                  </div>
+                  <h3>{p.content.name}</h3>
+                  {p.content.kind === "workout" && (
+                    <p className="muted">
+                      {p.content.goal || p.content.goals.join(", ")} ·{" "}
+                      {p.content.dietType || p.content.kind}
+                    </p>
+                  )}
+                  {p.content.description && (
+                    <p className="gp-template-desc">{p.content.description}</p>
+                  )}
+                  {p.content.kind === "diet" && <PlanStats plan={p.content} />}
+                  <button
+                    type="button"
+                    className="secondary gp-template-edit"
+                    onClick={() => {
+                      open(true);
+                      select(p._id);
+                      
+                    }}
+                  >
+                    Edit / assign
+                  </button>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+
+        {opened && (
+          <div className="gp-template-editor">
+            <button
+              type="button"
+              className="secondary gp-back-btn"
+              onClick={() => {
+                if (confirm("Discard unsaved changes and return to plans?"))
+                  open(false);
+              }}
+            >
+              <ArrowLeft size={15} />
+              Back to plans
+            </button>
+
+            <Form
+              key={id}
+              label="Save template"
+              submit={async (f) => {
+                const saved = await save(
+                  path + (id ? "/" + id : ""),
+                  id ? "PUT" : "POST",
+                  {
+                    ...Object.fromEntries(f),
+                    weight: field(f, "weight") || "All",
+                    kind: "diet",
+                    goals: [],
+                    dailyTargets: JSON.parse(String(f.get("dailyTargets"))),
+                    meals: JSON.parse(String(f.get("foodRows"))),
+                    schedule: [],
+                    difficulty: field(f, "difficulty") || "beginner",
+                    focus: field(f, "focus") || "both",
+                  },
+                );
+                if (saved) open(false);
+              }}
+            >
+              <Field name="name" label="Name" value={t?.name} />
+              <input type="hidden" name="description" value={t?.description || ""} />
+              <DietFields plan={t} />
+
               <label>
-                Member
-                <select aria-label="Member" name="user" required>
-                  {data?.members.map((u) => (
-                    <option key={u._id} value={u._id}>
-                      {u.name}
-                    </option>
+                Notes
+                <textarea name="notes" defaultValue={t?.notes} />
+              </label>
+              <label>
+                Status
+                <select
+                  aria-label="Status"
+                  name="status"
+                  defaultValue={t?.status}
+                >
+                  {["draft", "published", "archived"].map((s) => (
+                    <option key={s}>{s}</option>
                   ))}
                 </select>
               </label>
-              <Field name="effective" type="date" label="Effective date" />
             </Form>
-          )}
-        </>
-      )}
-      <h3>Assignments</h3>
-      {data?.assignments.map((a) => (
-        <p key={a._id}>
-          {data.members.find((m) => m._id === a.user)?.name} · {a.content.name}{" "}
-          · {a.effective}
-        </p>
-      ))}
-      {error && <p role="status">{error}</p>}
-    </section>
+
+            {t?.status === "published" && (
+              <div className="gp-assign-box">
+                <div className="gp-role-assign-head">
+                  <Send size={16} />
+                  <h3>Assign this template to a member</h3>
+                </div>
+                <Form
+                  label="Assign template"
+                  submit={(f) =>
+                    save(
+                      path + "/" + id + "/assign",
+                      "POST",
+                      Object.fromEntries(f),
+                    )
+                  }
+                >
+                  <div className="formgrid">
+                    <label>
+                      Member
+                      <select aria-label="Member" name="user" required>
+                        {data?.members.map((u) => (
+                          <option key={u._id} value={u._id}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <Field name="effective" type="date" label="Effective date" />
+                  </div>
+                </Form>
+              </div>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <p
+            role="status"
+            className={error === "Saved." ? "gp-status-msg" : "gp-alert-error"}
+          >
+            {error !== "Saved." && <AlertCircle size={15} />}
+            <span>{error}</span>
+          </p>
+        )}
+      </section>
+
+      <section className="card gp-card">
+        <div className="cardtop">
+          <div>
+            <p className="eyebrow">
+              <i />
+              Active rollout
+            </p>
+            <h3>Assignments</h3>
+          </div>
+          <span className="sq">
+            <ClipboardList size={17} />
+          </span>
+        </div>
+        {data?.assignments.length ? (
+          <div className="gp-assign-list">
+            {data.assignments.map((a) => (
+              <div className="gp-assign-row" key={a._id}>
+                <b>{data.members.find((m) => m._id === a.user)?.name}</b>
+                <span>{a.content.name}</span>
+                <small className="gp-tabular">{a.effective}</small>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">No template assignments yet.</p>
+        )}
+      </section>
+    </div>
   );
 }
+
 export function AssignedPlans({ m, act }: { m: Me; act: Action }) {
   const weekday = new Date(m.day + "T12:00Z").getUTCDay();
   const personalRest = !m.week.some((w) => w.day === weekday && w.items.length);

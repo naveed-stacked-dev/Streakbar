@@ -1,8 +1,8 @@
 ﻿"use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, MapPin, Dumbbell, ScanQrCode } from "lucide-react";
+import { ArrowUpRight, MapPin, Dumbbell, ScanQrCode, Menu, X } from "lucide-react";
 import { hasSession } from "./shared/api";
 import "./homepage.css";
 
@@ -47,6 +47,58 @@ function Start() {
   );
 }
 
+function HomeNav() {
+  const [open, setOpen] = useState(false);
+  const header = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const desktop = window.matchMedia("(min-width: 601px)");
+    const close = () => setOpen(false);
+    function outside(event: Event) {
+      if (!header.current?.contains(event.target as Node)) close();
+    }
+    desktop.addEventListener("change", close);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      desktop.removeEventListener("change", close);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [open]);
+
+  return (
+    <header className="home-nav" ref={header} onKeyDown={(event) => {
+      if (open && event.key === "Escape") {
+        setOpen(false);
+        toggle.current?.focus();
+      }
+    }}>
+      <Wordmark />
+      <nav aria-label="Portal access">
+        <Start />
+        <button
+          type="button"
+          className="home-menu-toggle"
+          ref={toggle}
+          aria-label={open ? "Close menu" : "Open menu"}
+          aria-expanded={open}
+          aria-controls="home-links"
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <X size={22} /> : <Menu size={22} />}
+        </button>
+        <div id="home-links" className="home-links" data-open={open}>
+          <a className="home-gym-link" href={process.env.NEXT_PUBLIC_GYM_URL || "http://localhost:3001"}>Gym Portal</a>
+          <a href="/today?auth=signin">Sign in</a>
+        </div>
+      </nav>
+    </header>
+  );
+}
+
 export default function Homepage({ workspaceUrl }: { workspaceUrl: string }) {
   const router = useRouter();
   useEffect(() => {
@@ -55,14 +107,7 @@ export default function Homepage({ workspaceUrl }: { workspaceUrl: string }) {
 
   return (
     <div className="marketing" id="top">
-      <header className="home-nav">
-        <Wordmark />
-        <nav aria-label="Portal access">
-          <a className="home-gym-link" href={process.env.NEXT_PUBLIC_GYM_URL || "http://localhost:3001"}>Gym Portal</a>
-          <a href="/today?auth=signin">Sign in</a>
-          <Start />
-        </nav>
-      </header>
+      <HomeNav />
       <main>
         <section className="home-hero">
           <div className="home-pitch">

@@ -3634,17 +3634,43 @@ aside :focus-visible {
 .qr-pass-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0; }
 .qr-open-btn { min-height: 38px; padding: 0 14px; font-size: 12px; border: 1.5px solid #000; }
 .qr-revoke-btn { min-height: 38px; padding: 0 11px; font-size: 12px; }
-.qr-modal-pass { display: grid; justify-items: center; text-align: center; gap: 14px; }
+.qr-pass-dialog { border-radius: 18px; padding: clamp(16px, 4vw, 24px); }
+.qr-pass-dialog .dialogtop { gap: 12px; margin-bottom: 8px; }
+.qr-pass-dialog .dialogtop h2 { min-width: 0; overflow-wrap: anywhere; }
+.qr-pass-dialog .iconbtn { flex: none; }
+.qr-modal-pass {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+}
+.qr-modal-pass .qr { margin: 0; width: min(100%, 280px); max-width: 100%; height: auto; }
 .qr-code-badge {
   display: grid;
-  gap: 2px;
-  padding: 10px 20px;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px;
   border-radius: 10px;
   background: #0b0a09;
   color: #fff;
 }
 .qr-code-badge small { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: var(--orange); }
-.qr-code-badge strong { font-size: 16px; letter-spacing: 0.08em; }
+.qr-code-badge strong {
+  font: 700 21px/1.4 ui-monospace, monospace;
+  letter-spacing: .08em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+@media print {
+  body:has(.qr-pass-dialog[open]) .workspace > header,
+  body:has(.qr-pass-dialog[open]) .shell aside,
+  .content:has(.qr-pass-dialog[open]) > :not(.qr-pass-dialog) { display: none; }
+  .qr-pass-dialog[open] { max-height: none; overflow: visible; inset: 0; margin: auto; }
+  .qr-pass-dialog::backdrop { background: white; }
+  .qr-pass-dialog .qr-code-badge, .qr-pass-dialog .qr-code-badge small { color: black; background: white; }
+}
 .qr-modal-note { font-size: 12px; }
 .qr-print-btn { width: 100%; border: 1.5px solid #000; box-shadow: 3px 3px 0 #000; }
 

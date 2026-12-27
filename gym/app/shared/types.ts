@@ -18,6 +18,7 @@ export type Staff = {
 };
 export type Audit = { actor: string; at: string; action: string };
 export type Offer = {
+  inclusions?: string[];
   description?: string;
   id: string;
   name: string;
@@ -118,7 +119,7 @@ export type Session = {
 export type Me = {
   invites: { id: string; name: string; role: string }[];
   user: Person;
-  gyms: { id: string; name: string; role: string }[];
+  gyms: { id: string; name: string; city?: string; role: string }[];
   links: Link[];
   visits: Visit[];
   notes: { date: string; state: string }[];

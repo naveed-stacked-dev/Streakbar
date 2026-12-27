@@ -47,6 +47,7 @@ const period = new Schema(
 );
 const User = model("User", {
   heightCm: { type: Number, select: false },
+  heightUnit: { type: String, enum: ["cm", "ft"], select: false },
   weightKg: { type: Number, select: false },
   gender: { type: String, select: false },
   googleUid: { type: String, unique: true, sparse: true, select: false },
@@ -95,6 +96,7 @@ const Gym = model("Gym", {
       duration: Number,
       unit: String,
       archived: Boolean,
+      inclusions: [String],
       description: String,
     },
   ],
@@ -154,12 +156,13 @@ const Location = model("Location", {
   name: String,
   zone: String,
   token: { type: String, unique: true },
+  legacyToken: { type: String, select: false },
   revoked: Boolean,
 });
 const Note = model("Note", { user: String, date: String, state: String }, [
   [{ user: 1, date: 1 }, { unique: true }],
 ]);
-const Week = model("Week", { user: String, day: Number, items: [exercise] }, [
+const Workout = model("Workout", { user: String, day: Number, items: [exercise] }, [
   [{ user: 1, day: 1 }, { unique: true }],
 ]);
 const Day = model(
@@ -229,6 +232,8 @@ const Assignment = model(
     template: String,
     effective: String,
     version: Date,
+    publishedAt: Date,
+    revokedAt: Date,
     content: Schema.Types.Mixed,
   },
   [
@@ -255,7 +260,7 @@ module.exports = {
   Visit,
   Location,
   Note,
-  Week,
+  Workout,
   Day,
   Diet,
 };

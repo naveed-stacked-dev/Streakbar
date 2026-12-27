@@ -1,4 +1,5 @@
 ﻿"use client";
+import { BarChart3, ShieldCheck, Download as DownloadIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, authorizedFetch } from "./api";
 import { Form, Field } from "./UI";
@@ -25,7 +26,7 @@ export function Download({ path }: { path: string }) {
   return (
     <>
       <button className="secondary" onClick={download}>
-        Download Excel workbook
+        <DownloadIcon size={16} /> Download Excel workbook
       </button>
       {error && <p role="alert">{error}</p>}
     </>
@@ -61,8 +62,11 @@ export function Reports({
     };
   }, [path, query]);
   return (
-    <section className="card">
-      <h2>Membership reports</h2>
+    <section className="card ad-panel ad-reports">
+      <h2>
+        <BarChart3 size={23} />
+        Membership reports
+      </h2>
       <Form
         label="Filter report"
         submit={async (f) =>
@@ -158,8 +162,11 @@ export function RoleEditor({ path }: { path: string }) {
   }
   const role = data?.roles.find((r) => r.id === id);
   return (
-    <section className="card">
-      <h2>Staff roles</h2>
+    <section className="card ad-panel ad-roles">
+      <h2>
+        <ShieldCheck size={23} />
+        Staff roles
+      </h2>
       <select
         aria-label="Role to edit"
         value={id}
@@ -206,24 +213,26 @@ export function RoleEditor({ path }: { path: string }) {
             Full gym analytics
           </button>
         </div>
-        {["roster", "analytics", "enroll", "plans", "staff", "export"].map(
-          (k) => (
-            <label key={k}>
-              <input
-                type="checkbox"
-                checked={keys.includes(k)}
-                onChange={(e) =>
-                  permissions(
-                    e.target.checked
-                      ? [...keys, k]
-                      : keys.filter((x) => x !== k),
-                  )
-                }
-              />
-              {k}
-            </label>
-          ),
-        )}
+        <div className="ad-permissions">
+          {["roster", "analytics", "enroll", "plans", "staff", "export"].map(
+            (k) => (
+              <label key={k}>
+                <input
+                  type="checkbox"
+                  checked={keys.includes(k)}
+                  onChange={(e) =>
+                    permissions(
+                      e.target.checked
+                        ? [...keys, k]
+                        : keys.filter((x) => x !== k),
+                    )
+                  }
+                />
+                {k}
+              </label>
+            ),
+          )}
+        </div>
       </Form>
       <Form
         label="Assign role"

@@ -1,5 +1,6 @@
-﻿"use client";
+"use client";
 import { useState, useEffect } from "react";
+import { UserPlus } from "lucide-react";
 import { Reports } from "./shared/Reports";
 import { Templates } from "./shared/Templates";
 import Enrollment from "./Enrollment";
@@ -7,6 +8,7 @@ import { OfferEditor } from "./Offers";
 import { Form, Field } from "./shared/UI";
 import { api } from "./shared/api";
 import type { Gym } from "./shared/types";
+
 export default function Limited({ path }: { path: string }) {
   const [data, load] = useState<{ permissions: string[]; gym: Gym }>(),
     [msg, set] = useState("");
@@ -33,8 +35,8 @@ export default function Limited({ path }: { path: string }) {
   }
   const can = (key: string) => data?.permissions.includes(key);
   return (
-    <div className="stack">
-      {can("roster") && <Reports path={path} canExport={can("export")} />}{" "}
+    <div className="stack gp-enter">
+      {can("roster") && <Reports path={path} canExport={can("export")} />}
       {data && can("enroll") && (
         <Enrollment
           key={path}
@@ -51,25 +53,50 @@ export default function Limited({ path }: { path: string }) {
       )}
       {data && can("plans") && (
         <>
-          <OfferEditor gym={data.gym} write={write} />
+          <section className="card gp-card">
+            <OfferEditor gym={data.gym} write={write} />
+          </section>
           <Templates gym={data.gym._id} />
         </>
       )}
       {can("staff") && (
-        <Form
-          label="Invite staff"
-          submit={(f) =>
-            write("/staff", "POST", Object.fromEntries(f), "Invitation sent.")
-          }
-        >
-          <Field name="email" label="Registered email" type="email" />
-          <select name="role">
-            <option>trainer</option>
-            <option>receptionist</option>
-          </select>
-        </Form>
+        <section className="card gp-card">
+          <div className="cardtop">
+            <div>
+              <p className="eyebrow">
+                <i />
+                Team
+              </p>
+              <h2>Invite staff</h2>
+            </div>
+            <span className="sq">
+              <UserPlus size={18} />
+            </span>
+          </div>
+          <Form
+            label="Invite staff"
+            submit={(f) =>
+              write("/staff", "POST", Object.fromEntries(f), "Invitation sent.")
+            }
+          >
+            <div className="formgrid">
+              <Field name="email" label="Registered email" type="email" />
+              <label>
+                Role
+                <select name="role">
+                  <option>trainer</option>
+                  <option>receptionist</option>
+                </select>
+              </label>
+            </div>
+          </Form>
+        </section>
       )}
-      {msg && <p role="status">{msg}</p>}
+      {msg && (
+        <p role="status" className="gp-status-msg">
+          {msg}
+        </p>
+      )}
     </div>
   );
 }

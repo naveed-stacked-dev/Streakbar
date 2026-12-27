@@ -4,10 +4,11 @@ export const routes: Record<string, string> = {
   "Enrollment": "enrollment",
   "Members": "members",
   "Reception QR": "reception-qr",
+  "Workouts": "workouts",
   "Diet Plans": "diet-plans",
   "Reports": "reports",
   "Staff": "staff",
-  "Listing": "listing",
+  "Account": "account",
   "Assigned members": "assigned-members",
 };
 

@@ -1,8 +1,24 @@
 "use client";
+import Notifications from "../../users/app/shared/Notifications";
 import { useRouter } from "next/navigation";
-import { routes } from "./routes";
+import Link from "next/link";
+import { adminGroups, routes } from "./routes";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight } from "lucide-react";
+import {
+  ArrowUpRight,
+  Building2,
+  Users,
+  CalendarDays,
+  UserCheck,
+  Footprints,
+  Plus,
+  Search,
+  MapPin,
+  ClipboardCheck,
+  ShieldCheck,
+  UserRound,
+  X,
+} from "lucide-react";
 import { api } from "./shared/api";
 import {
   Auth,
@@ -30,8 +46,8 @@ export default function Admin({ page }: { page: string }) {
       load(await api<Data>("/admin"));
     }, []);
   useEffect(() => {
-    if (allowed) reload().catch((e) => err(e.message));
-  }, [allowed, reload]);
+    if (allowed && page !== "Account") reload().catch((e) => err(e.message));
+  }, [allowed, page, reload]);
   if (!a.ready) return <Loading />;
   if (!a.me)
     return (
@@ -40,14 +56,32 @@ export default function Admin({ page }: { page: string }) {
         {a.notice}
       </>
     );
+  const isUsers = page === "Users";
+  const term = q.trim().toLowerCase();
   const gyms = (d?.gyms || []).filter(
       (g) =>
-        (g.name + g.city).toLowerCase().includes(q.toLowerCase()) &&
+        [g.name, g.city].join(" ").toLowerCase().includes(term) &&
         (!status || g.status === status),
     ),
     users = (d?.users || []).filter((u) =>
-      (u.name + u.email + u.memberId).toLowerCase().includes(q.toLowerCase()),
+      [u.name, u.email, u.memberId, u.city]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
     );
+  const pending = d?.gyms.filter((g) => g.status === "pending") || [];
+  const count = isUsers ? users.length : gyms.length;
+  const reset = () => {
+    filter("");
+    search("");
+  };
+  function review() {
+    if (pending.length === 1)
+      return router.push("/gyms/" + encodeURIComponent(pending[0]._id));
+    search("");
+    filter(pending.length ? "pending" : "");
+    document.getElementById("directory")?.scrollIntoView({ block: "start" });
+  }
   return (
     <Shell
       app="admin"
@@ -59,47 +93,159 @@ export default function Admin({ page }: { page: string }) {
         search("");
         filter("");
       }}
-      groups={[["Platform", ["Overview", "Gyms", "Accounts"]]]}
+      groups={adminGroups}
+      action={
+        allowed && (
+          <Notifications
+            admin
+            request={api}
+            go={(id) => router.push("/gyms/" + encodeURIComponent(id))}
+          />
+        )
+      }
       logout={() => {
         load(null);
         a.logout();
       }}
     >
-      <Title title={page} over="Platform administration" />
+      <Title title={page} over="Platform administration">
+        {allowed && page === "Gyms" ? (
+          <button
+            className="primary ad-primary"
+            onClick={() => create(crypto.randomUUID())}
+          >
+            <Plus size={17} />
+            Add gym
+          </button>
+        ) : (
+          <span className="ad-date">
+            <CalendarDays size={16} />
+            {new Date().toLocaleDateString("en-GB", {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })}
+          </span>
+        )}
+      </Title>
       {!allowed ? (
         <Empty>
           Platform admin access required. Sign in with your administrator
           account.
         </Empty>
+      ) : page === "Account" ? (
+        <div className="ad-stack">
+          <section className="ad-profile">
+            <span className="ad-profile-initials" aria-hidden="true">
+              {a.me.user.name
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((part) => part[0])
+                .join("")
+                .toUpperCase()}
+            </span>
+            <div>
+              <p className="eyebrow">
+                <ShieldCheck size={16} />
+                Platform administrator
+              </p>
+              <h2>{a.me.user.name}</h2>
+              <p>{a.me.user.email}</p>
+            </div>
+          </section>
+          <section className="card ad-panel">
+            <h2>
+              <UserRound size={22} />
+              Admin profile
+            </h2>
+            <Form
+              label="Save changes"
+              submit={(form) =>
+                a.act(
+                  () => api("/account", "PUT", Object.fromEntries(form)),
+                  "Profile updated.",
+                )
+              }
+            >
+              <div className="ad-form-grid">
+                <Field name="name" label="Full name" value={a.me.user.name} />
+                <label>
+                  Email
+                  <input type="email" readOnly value={a.me.user.email} />
+                </label>
+                <Field
+                  name="phone"
+                  label="Phone number"
+                  type="tel"
+                  value={a.me.user.phone}
+                  required={false}
+                />
+                <Field name="city" label="City" value={a.me.user.city} />
+                <Field name="zone" label="Timezone" value={a.me.user.zone} />
+              </div>
+            </Form>
+          </section>
+        </div>
       ) : !d ? (
         <Empty>{error || "Loading platform records…"}</Empty>
       ) : (
-        <>
+        <div className="ad-stack">
           {page === "Overview" && (
-            <div className="stats">
-              {[
-                [d.gyms.length, "Registered gyms"],
-                [d.users.length, "Platform accounts"],
-                [d.active, "Active subscriptions"],
-                [d.visits, "Recorded gym visits"],
-              ].map(([n, label]) => (
-                <div className="card stat" key={label}>
-                  <p>{label}</p>
-                  <strong className="big">{n}</strong>
+            <>
+              <section className="ad-hero">
+                <div>
+                  <p className="eyebrow">
+                    <ClipboardCheck size={17} />
+                    Gym approvals
+                  </p>
+                  <h2>
+                    {pending.length
+                      ? pending.length.toLocaleString() +
+                        " " +
+                        (pending.length === 1
+                          ? "gym needs review"
+                          : "gyms need review")
+                      : "All caught up"}
+                  </h2>
+                  <p>
+                    {pending.length
+                      ? "Review gym details before they appear in discovery."
+                      : "No gyms are waiting for approval."}
+                  </p>
+                  <button className="primary" onClick={review}>
+                    {pending.length ? "Review requests" : "Browse gyms"}
+                    <ArrowUpRight size={17} />
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
-          {page === "Gyms" && (
-            <button
-              className="primary"
-              onClick={() => create(crypto.randomUUID())}
-            >
-              Add gym
-            </button>
+              </section>
+              <div className="ad-metrics">
+                {(
+                  [
+                    [d.gyms.length, "Registered gyms", Building2],
+                    [d.users.length, "Platform users", Users],
+                    [d.active, "Active subscriptions", UserCheck],
+                    [d.visits, "Recorded gym visits", Footprints],
+                  ] as const
+                ).map(([n, label, Icon]) => (
+                  <div className="card" key={label}>
+                    <span>
+                      <Icon size={17} />
+                      {label}
+                    </span>
+                    <strong>{n.toLocaleString()}</strong>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
           {requestId && (
-            <Modal title="Add gym" close={() => create("")}>
+            <Modal
+              className="ad-create"
+              title="Add gym"
+              close={() => create("")}
+            >
               <Form
                 label="Create gym"
                 submit={async (f) => {
@@ -119,126 +265,160 @@ export default function Admin({ page }: { page: string }) {
                       });
                       await reload();
                     }, "Gym created.")
-                  )
+                  ) {
+                    reset();
                     create("");
+                  }
                 }}
               >
-                {[
-                  "name",
-                  "city",
-                  "locality",
-                  "address",
-                  "hours",
-                  "contact",
-                ].map((key) => (
-                  <Field key={key} name={key} label={key} />
-                ))}
-                <Field
-                  name="ownerEmail"
-                  label="Registered owner email"
-                  type="email"
-                />
-                <Field name="zone" label="Timezone" value="Asia/Kolkata" />
-                <Field name="plans" label="Plan names (comma separated)" />
-                <Field name="amenities" label="Facilities (comma separated)" />
+                <div className="ad-form-grid">
+                  {[
+                    "name",
+                    "city",
+                    "locality",
+                    "address",
+                    "hours",
+                    "contact",
+                  ].map((key) => (
+                    <Field
+                      key={key}
+                      name={key}
+                      label={key[0].toUpperCase() + key.slice(1)}
+                    />
+                  ))}
+                  <Field
+                    name="ownerEmail"
+                    label="Registered owner email"
+                    type="email"
+                  />
+                  <Field name="zone" label="Timezone" value="Asia/Kolkata" />
+                  <Field name="plans" label="Plan names (comma separated)" />
+                  <Field
+                    name="amenities"
+                    label="Facilities (comma separated)"
+                  />
+                </div>
               </Form>
             </Modal>
           )}
-          <section className="card">
-            <h2>
-              {page === "Accounts" ? "Platform accounts" : "Gym directory"}
-            </h2>
-            <div className="formgrid foot">
-              <label className="field">
-                Search records
-                <input
-                  value={q}
-                  onChange={(e) => search(e.target.value)}
-                  placeholder={
-                    page === "Accounts"
-                      ? "Name, email or global user ID"
-                      : "Gym or city"
-                  }
-                />
-              </label>
-              {page !== "Accounts" && (
-                <label className="field">
-                  Listing status
+          <section id="directory" className="card ad-directory">
+            <div className="ad-directory-top">
+              <h2>
+                {isUsers ? "Platform users" : "Gym directory"}{" "}
+                <span className="ad-count">{count}</span>
+              </h2>
+              <div className="ad-filters">
+                <label className="ad-search">
+                  <Search size={17} />
+                  <input
+                    type="search"
+                    aria-label="Search records"
+                    value={q}
+                    onChange={(e) => search(e.target.value)}
+                    placeholder={
+                      isUsers
+                        ? "Name, email, city or user ID"
+                        : "Search gym or city"
+                    }
+                  />
+                </label>
+                {!isUsers && (
                   <select
+                    aria-label="Listing status"
                     value={status}
                     onChange={(e) => filter(e.target.value)}
                   >
                     <option value="">All statuses</option>
-                    {["pending", "approved", "suspended"].map((s) => (
-                      <option key={s}>{s}</option>
+                    {["pending", "approved", "suspended"].map((value) => (
+                      <option key={value} value={value}>
+                        {value[0].toUpperCase() + value.slice(1)}
+                      </option>
                     ))}
                   </select>
-                </label>
-              )}
+                )}
+              </div>
             </div>
-            <div className="tablewrap">
-              <table>
-                <thead>
-                  <tr>
-                    {(page === "Accounts"
-                      ? ["Account", "City", "Global user ID", ""]
-                      : ["Gym", "City", "Status", ""]
-                    ).map((s, i) => (
-                      <th key={i}>{s}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {page === "Accounts"
-                    ? users.map((u) => (
-                        <tr key={u._id}>
-                          <td>
-                            {u.name}
-                            <br />
-                            <small>{u.email}</small>
-                          </td>
-                          <td>{u.city}</td>
-                          <td>{u.memberId}</td>
-                          <td>
-                            <button
-                              className="textbtn"
-                              onClick={() => router.push("/users/" + encodeURIComponent(u._id))}
-                            >
-                              Details <ArrowUpRight size={14} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    : gyms.map((g) => (
-                        <tr key={g._id}>
-                          <td>
-                            {g.name}
-                            {g.demo && <small> · Demo</small>}
-                          </td>
-                          <td>{g.city}</td>
-                          <td>
-                            <span className="chip">{g.status}</span>
-                          </td>
-                          <td>
-                            <button
-                              className="textbtn"
-                              onClick={() => router.push("/gyms/" + encodeURIComponent(g._id))}
-                            >
-                              Details <ArrowUpRight size={14} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                </tbody>
-              </table>
-              {!(page === "Accounts" ? users : gyms).length && (
-                <Empty>No matching records.</Empty>
+            <div className="ad-records">
+              <div className="ad-record ad-columns" aria-hidden="true">
+                <span>{isUsers ? "User" : "Gym"}</span>
+                <span>City</span>
+                <span>{isUsers ? "Global user ID" : "Status"}</span>
+                <span />
+              </div>
+              {(isUsers ? users : gyms).map((record) => {
+                const person = "email" in record;
+                return (
+                  <Link
+                    key={record._id}
+                    href={
+                      (person ? "/users/" : "/gyms/") +
+                      encodeURIComponent(record._id)
+                    }
+                    className="ad-record"
+                  >
+                    <span className="ad-identity">
+                      <span className="ad-avatar" aria-hidden="true">
+                        {person ? (
+                          record.name
+                            .trim()
+                            .split(/\s+/)
+                            .slice(0, 2)
+                            .map((w) => w[0])
+                            .join("")
+                            .toUpperCase()
+                        ) : (
+                          <Building2 size={19} />
+                        )}
+                      </span>
+                      <span>
+                        <b>{record.name}</b>
+                        {person ? (
+                          <small>{record.email}</small>
+                        ) : (
+                          record.demo && <small>Demo gym</small>
+                        )}
+                      </span>
+                    </span>
+                    <span className="ad-city">
+                      <MapPin size={14} />
+                      {record.city}
+                    </span>
+                    {person ? (
+                      <span className="ad-code">{record.memberId}</span>
+                    ) : (
+                      <span className={"ad-state " + record.status}>
+                        {record.status}
+                      </span>
+                    )}
+                    <span className="ad-details">
+                      Details <ArrowUpRight size={15} />
+                    </span>
+                  </Link>
+                );
+              })}
+              {!count && (
+                <div className="ad-empty">
+                  <Search size={22} />
+                  <h3>
+                    {q || status
+                      ? "No matching records"
+                      : isUsers
+                        ? "No users yet"
+                        : "No gyms yet"}
+                  </h3>
+                  {(q || status) && (
+                    <button className="secondary" onClick={reset}>
+                      <X size={15} />
+                      Clear filters
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </section>
-        </>
+        </div>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && d && <p className="error">{error}</p>}
       {a.notice}
     </Shell>
   );

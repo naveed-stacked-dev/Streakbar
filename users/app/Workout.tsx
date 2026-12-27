@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState } from "react";
+import { useState } from "react";
 import {
   Check,
   Plus,
@@ -13,118 +13,11 @@ import {
   CheckCircle2,
   Calendar,
 } from "lucide-react";
-import { api, library, field, fmt } from "./shared/api";
+import { api, field, fmt } from "./shared/api";
 import { Modal, Form, Field, Empty } from "./shared/UI";
 import type { Me, Action, Item } from "./shared/types";
 
-const weekdays = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
-
-function ExercisePicker() {
-  const id = useId();
-  const [value, setValue] = useState("");
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(-1);
-  const query = value.trim().toLowerCase();
-  const matches = library.filter((name) =>
-    query.split(/\s+/).every((word) => name.toLowerCase().includes(word)),
-  );
-  const choices =
-    query && !matches.some((name) => name.toLowerCase() === query)
-      ? [...matches, "Other"]
-      : matches;
-
-  function choose(choice: string) {
-    setValue(choice === "Other" ? value.trim() : choice);
-    setOpen(false);
-    setActive(-1);
-  }
-
-  return (
-    <div className="exercise-picker">
-      <label htmlFor={id}>Exercise</label>
-      <input
-        id={id}
-        role="combobox"
-        aria-expanded={open}
-        aria-autocomplete="list"
-        aria-controls={open ? id + "-options" : undefined}
-        aria-activedescendant={
-          open && active >= 0 ? id + "-" + active : undefined
-        }
-        name="name"
-        autoComplete="off"
-        placeholder="Search or enter a custom exercise"
-        value={value}
-        required
-        onFocus={() => setOpen(true)}
-        onClick={() => setOpen(true)}
-        onBlur={() => {
-          setOpen(false);
-          setActive(-1);
-        }}
-        onChange={(event) => {
-          setValue(event.target.value);
-          setActive(-1);
-          setOpen(true);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            const next =
-              event.key === "ArrowDown"
-                ? Math.min(active + 1, choices.length - 1)
-                : active < 0
-                  ? choices.length - 1
-                  : Math.max(0, active - 1);
-            setOpen(true);
-            setActive(next);
-            requestAnimationFrame(() =>
-              document
-                .getElementById(id + "-" + next)
-                ?.scrollIntoView({ block: "nearest" }),
-            );
-          } else if (open && event.key === "Enter" && active >= 0) {
-            event.preventDefault();
-            choose(choices[active]);
-          } else if (open && event.key === "Escape") {
-            event.preventDefault();
-            setOpen(false);
-            setActive(-1);
-          }
-        }}
-      />
-      {open && (
-        <ul
-          id={id + "-options"}
-          className="exercise-options"
-          role="listbox"
-          aria-label="Exercises"
-        >
-          {choices.map((choice, index) => (
-            <li
-              key={choice}
-              id={id + "-" + index}
-              role="option"
-              aria-selected={index === active}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => choose(choice)}
-            >
-              {choice}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
+import { ExercisePicker, WeekStrip, weekdays } from "./shared/WorkoutControls";
 
 export function Add({
   save,
@@ -194,7 +87,9 @@ export function TodayList({
     allDone = items.length > 0 && done === items.length;
 
   return (
-    <section className={"card workout-today-card " + (allDone ? "is-complete" : "")}>
+    <section
+      className={"card workout-today-card " + (allDone ? "is-complete" : "")}
+    >
       <div className="cardtop">
         <div>
           <p className="eyebrow">
@@ -229,7 +124,10 @@ export function TodayList({
 
       <div className="workout-list">
         {items.map((i, idx) => (
-          <div className={"workout-row " + (i.done ? "is-done" : "")} key={i.id}>
+          <div
+            className={"workout-row " + (i.done ? "is-done" : "")}
+            key={i.id}
+          >
             <button
               type="button"
               aria-label={(i.done ? "Undo " : "Complete ") + i.name}
@@ -291,7 +189,11 @@ export function TodayList({
       </div>
 
       <div className="between foot workout-card-foot">
-        <button type="button" className="textbtn workout-add-link" onClick={() => set(true)}>
+        <button
+          type="button"
+          className="textbtn workout-add-link"
+          onClick={() => set(true)}
+        >
           <Plus size={16} />
           Add exercise
         </button>
@@ -310,66 +212,102 @@ export function TodayList({
   );
 }
 
-export function Planner({ m, act }: { m: Me; act: Action }) {
+type WorkoutProps = { m: Me; act: Action };
+
+export function WeeklyWorkout({
+  m,
+  act,
+  assigned,
+}: WorkoutProps & {
+  assigned?: {
+    _id: string;
+    gymName: string;
+    effective: string;
+    content: {
+      name: string;
+      description: string;
+      notes: string;
+      goals: string[];
+      schedule: Me["workouts"];
+    };
+  };
+}) {
   const todayWeekday = new Date(m.day + "T12:00:00Z").getUTCDay();
   const [day, set] = useState(todayWeekday),
     [add, toggle] = useState(false),
     [target, copy] = useState((todayWeekday + 1) % 7);
-  const items = m.week.find((w) => w.day === day)?.items || [];
+  const source = assigned?._id ?? "personal";
+  const active = (m.session.source || "personal") === source;
+  const workouts = assigned
+    ? weekdays.map((_, day) => ({
+        day,
+        items: assigned.content.schedule
+          .filter((d) => d.day === day)
+          .flatMap((d) => d.items),
+      }))
+    : m.workouts;
+  const items = workouts.find((w) => w.day === day)?.items || [];
   const save = (d: number, nextItems: Item[]) =>
-    act(() => api("/week/" + d, "PUT", { items: nextItems }), "Weekly plan saved.");
+    act(
+      () => api("/workouts/" + d, "PUT", { items: nextItems }),
+      "Weekly workout saved.",
+    );
 
   return (
-    <div className="planner-stack sb-enter">
-      <section className="card planner-week-card">
-        <div className="planner-top-bar">
-          <div>
-            <p className="eyebrow">
-              <i />
-              Weekly schedule
-            </p>
+    <section
+      className="card planner-week-card"
+      aria-label={assigned ? "Assigned Workout" : "Personal Workout"}
+    >
+      <div className="assigned-item-head">
+        <div>
+          <h2>{assigned ? "Assigned Workout" : "Personal Workout"}</h2>
+          {assigned && (
             <p className="sb-section-sub">
-              Pick a weekday to edit your routine. Exercises marked on today’s
-              day automatically load on your dashboard.
+              <b>{assigned.content.name}</b> ? {assigned.gymName} ? From{" "}
+              {assigned.effective}
             </p>
-          </div>
+          )}
         </div>
+        {active && (
+          <strong className="assigned-source-badge">
+            Current Today source
+          </strong>
+        )}
+      </div>
+      {assigned &&
+        (assigned.content.description || assigned.content.goals.length > 0) && (
+          <p className="muted">
+            {[assigned.content.description, ...assigned.content.goals]
+              .filter(Boolean)
+              .join(" ? ")}
+          </p>
+        )}
+      <div>
+        <p className="eyebrow">
+          <i />
+          Weekly schedule
+        </p>
+        <p className="sb-section-sub">
+          {assigned
+            ? "Pick a weekday to view your gym workout or add individual exercises to Today."
+            : "Pick a weekday to edit your routine. Today?s exercises load automatically on your dashboard."}
+        </p>
+      </div>
+      <WeekStrip
+        day={day}
+        set={set}
+        todayWeekday={todayWeekday}
+        workouts={workouts}
+      />
 
-        <div className="planner-day-strip" role="tablist" aria-label="Weekdays">
-          {weekdays.map((x, i) => {
-            const count = m.week.find((w) => w.day === i)?.items.length || 0;
-            const isToday = i === todayWeekday;
-            return (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={i === day}
-                className={
-                  "planner-day-tile " +
-                  (i === day ? "is-active " : "") +
-                  (isToday ? "is-today " : "") +
-                  (count > 0 ? "has-items" : "")
-                }
-                key={x}
-                onClick={() => set(i)}
-              >
-                <span className="planner-day-name">{x.slice(0, 3)}</span>
-                <b className="planner-day-count sb-tabular">
-                  {count > 0 ? count : "—"}
-                </b>
-                {isToday && <small className="planner-today-dot">Today</small>}
-              </button>
-            );
-          })}
+      <div className="planner-day-header">
+        <div className="planner-day-heading">
+          <h2>{weekdays[day]}</h2>
+          <span className="planner-count-pill sb-tabular">
+            {items.length} {items.length === 1 ? "exercise" : "exercises"}
+          </span>
         </div>
-
-        <div className="planner-day-header">
-          <div className="planner-day-heading">
-            <h2>{weekdays[day]}</h2>
-            <span className="planner-count-pill sb-tabular">
-              {items.length} {items.length === 1 ? "exercise" : "exercises"}
-            </span>
-          </div>
+        {!assigned && (
           <button
             type="button"
             className="primary planner-add-btn"
@@ -378,38 +316,45 @@ export function Planner({ m, act }: { m: Me; act: Action }) {
             <Plus size={16} />
             Add exercise
           </button>
-        </div>
+        )}
+      </div>
 
-        <div className="planner-exercise-list">
-          {items.map((i, n) => (
-            <div className="planner-exercise-row" key={i.id}>
-              <span className="planner-ex-num sb-tabular">
-                {String(n + 1).padStart(2, "0")}
-              </span>
-              <span className="planner-ex-icon" aria-hidden="true">
-                <Dumbbell size={17} />
-              </span>
-              <div className="grow">
-                <b>{i.name}</b>
-                <small className="sb-tabular">
-                  {volume(i)}
-                  {i.origin === "custom" ? " · Custom for today" : ""}
-                </small>
-              </div>
-              <button
-                type="button"
-                title="Add to Today"
-                className="secondary planner-send-btn"
-                onClick={() =>
-                  act(
-                    () => api("/today", "POST", { ...i, plannerDay: day }),
-                    "Added to Today.",
-                  )
-                }
-              >
-                <Sparkles size={14} />
-                Add to Today
-              </button>
+      <div className="planner-exercise-list">
+        {items.map((i, n) => (
+          <div className="planner-exercise-row" key={i.id ?? n}>
+            <span className="planner-ex-num sb-tabular">
+              {String(n + 1).padStart(2, "0")}
+            </span>
+            <span className="planner-ex-icon" aria-hidden="true">
+              <Dumbbell size={17} />
+            </span>
+            <div className="grow">
+              <b>{i.name}</b>
+              <small className="sb-tabular">
+                {volume(i)}
+                {i.origin === "custom" ? " · Custom for today" : ""}
+              </small>
+            </div>
+            <button
+              type="button"
+              title="Add to Today"
+              className="secondary planner-send-btn"
+              onClick={() =>
+                act(
+                  () =>
+                    api("/today", "POST", {
+                      ...i,
+                      plannerDay: day,
+                      ...(assigned && { assignment: assigned._id, index: n }),
+                    }),
+                  "Added to Today.",
+                )
+              }
+            >
+              <Sparkles size={14} />
+              Add to Today
+            </button>
+            {!assigned && (
               <button
                 type="button"
                 className="iconbtn workout-trash-btn"
@@ -423,15 +368,17 @@ export function Planner({ m, act }: { m: Me; act: Action }) {
               >
                 <Trash2 size={15} />
               </button>
+            )}
+          </div>
+        ))}
+        {!items.length && (
+          <div className="planner-rest-card">
+            <Calendar size={24} />
+            <div>
+              <b>Rest day or unscheduled</b>
+              <Empty>No exercises scheduled.</Empty>
             </div>
-          ))}
-          {!items.length && (
-            <div className="planner-rest-card">
-              <Calendar size={24} />
-              <div>
-                <b>Rest day or unscheduled</b>
-                <Empty>No exercises scheduled.</Empty>
-              </div>
+            {!assigned && (
               <button
                 type="button"
                 className="secondary"
@@ -440,16 +387,23 @@ export function Planner({ m, act }: { m: Me; act: Action }) {
                 <Plus size={14} />
                 Add movement
               </button>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
+      </div>
 
+      {assigned?.content.notes && (
+        <p className="muted">{assigned.content.notes}</p>
+      )}
+      {!assigned && (
         <div className="planner-copy-bar">
           <div className="planner-copy-meta">
             <Copy size={16} />
             <div>
               <b>Copy {weekdays[day]}’s plan</b>
-              <small>Overwrite another weekday with these {items.length} exercises.</small>
+              <small>
+                Overwrite another weekday with these {items.length} exercises.
+              </small>
             </div>
           </div>
           <div className="planner-copy-controls">
@@ -472,8 +426,37 @@ export function Planner({ m, act }: { m: Me; act: Action }) {
             </button>
           </div>
         </div>
-      </section>
+      )}
+      <button
+        type="button"
+        className={active ? "secondary" : "primary"}
+        onClick={() =>
+          act(
+            () => api("/templates/source", "PUT", { source }),
+            assigned
+              ? "Today?s source updated."
+              : "Personal checklist restored.",
+          )
+        }
+      >
+        {assigned
+          ? "Use assigned workout for Today"
+          : "Use personal workout for Today"}
+      </button>
+      {!assigned && add && (
+        <Add
+          close={() => toggle(false)}
+          save={(i) => save(day, [...items, i])}
+        />
+      )}
+    </section>
+  );
+}
 
+export function Planner({ m, act }: WorkoutProps) {
+  return (
+    <div className="planner-stack sb-enter">
+      <WeeklyWorkout m={m} act={act} />
       <section className="card planner-history-card">
         <div className="cardtop">
           <div>
@@ -528,13 +511,6 @@ export function Planner({ m, act }: { m: Me; act: Action }) {
           </div>
         )}
       </section>
-
-      {add && (
-        <Add
-          close={() => toggle(false)}
-          save={(i) => save(day, [...items, i])}
-        />
-      )}
     </div>
   );
 }

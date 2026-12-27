@@ -1,7 +1,7 @@
 const { Assignment, Gym, Link } = require("../models");
 const { localDate } = require("./time");
 async function eligible(user) {
-  const records = await Assignment.find({ user })
+  const records = await Assignment.find({ user, revokedAt: null })
       .sort({ effective: -1, createdAt: -1 })
       .lean(),
     gyms = await Gym.find({ _id: { $in: records.map((a) => a.gym) } }),
