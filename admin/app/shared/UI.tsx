@@ -7,8 +7,16 @@ import {
 } from "react";
 import {
   X,
-  ArrowUpRight,
+  ArrowRight,
+  AlertCircle,
+  Eye,
+  EyeOff,
   Flame,
+  Loader2,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import QRCode from "qrcode";
 import { api, field, tokenKey, sessionMarker, hasSession, endSession } from "./api";
@@ -85,101 +93,197 @@ export function Form({
     </form>
   );
 }
+function AuthField({
+  name,
+  label,
+  type = "text",
+  placeholder,
+  autoComplete,
+  Icon,
+}: {
+  name: string;
+  label: string;
+  type?: string;
+  placeholder?: string;
+  autoComplete?: string;
+  Icon: typeof Mail;
+}) {
+  const [reveal, setReveal] = useState(false);
+  const isPassword = type === "password";
+  return (
+    <label className="auth-field">
+      <span>{label}</span>
+      <div className="auth-input-wrap">
+        <Icon size={16} className="auth-input-icon" aria-hidden="true" />
+        <input
+          name={name}
+          type={isPassword && reveal ? "text" : type}
+          placeholder={placeholder}
+          autoComplete={autoComplete}
+          required
+        />
+        {isPassword && (
+          <button
+            type="button"
+            className="auth-eye-btn"
+            aria-label={reveal ? "Hide password" : "Show password"}
+            onClick={() => setReveal((v) => !v)}
+          >
+            {reveal ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        )}
+      </div>
+    </label>
+  );
+}
 export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
-  const [register, set] = useState(false),
-    [error, err] = useState("");
+  const [error, err] = useState(""),
+    [busy, setBusy] = useState(false);
   const demo = process.env.NEXT_PUBLIC_DEMO === "true";
-  async function signin(b: Record<string, string>, signup = false) {
+
+  async function signin(b: Record<string, string>) {
     err("");
+    setBusy(true);
     try {
-      const { token } = await api<{ token: string }>(
-        signup ? "/signup" : "/login",
-        "POST",
-        b,
-      );
+      const { token } = await api<{ token: string }>("/login", "POST", b);
       sessionStorage.setItem(tokenKey, token);
       sessionStorage.removeItem("signed-out");
       await onLogin();
     } catch (e) {
       err((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
   return (
-    <main className="auth">
-      <div className="authPhoto">
-        <Logo />
-        <span>TRAINING CLUB</span>
-      </div>
-      <section>
-        <p className="eyebrow">
-          {app === "users" ? "Member workspace" : app + " portal"}
-        </p>
-        <h1>
-          {register ? "Join Streakbar" : "Welcome back"}
-          <span className="accent">.</span>
-        </h1>
-        <Form
-          label={register ? "Create account" : "Sign in"}
-          submit={async (f) =>
-            signin(
-              Object.fromEntries([...f].map(([k, v]) => [k, String(v)])),
-              register,
-            )
-          }
-        >
-          {register && <Field name="name" label="Full name" />}
-          <Field name="email" label="Email" type="email" />
-          <Field
-            name="password"
-            label={register ? "Password (at least 10 characters)" : "Password"}
-            type="password"
-          />
-          {register && (
-            <>
-              <Field name="city" label="City" value="Hyderabad" />
-              <Field
-                name="zone"
-                label="Timezone"
-                value={Intl.DateTimeFormat().resolvedOptions().timeZone}
-              />
-            </>
-          )}
-        </Form>
-        {error && (
-          <p role="alert" className="error">
-            {error}
+    <main className="auth auth-shell">
+      <div className="authPhoto auth-visual">
+        <div className="auth-visual-top">
+          <Logo />
+          <span className="auth-portal-badge">
+            <i />
+            Admin console
+          </span>
+        </div>
+
+        <div className="auth-visual-copy">
+          <p className="auth-visual-eyebrow">Platform control</p>
+          <h2>
+            Command the network. Verify <em>trust.</em>
+          </h2>
+          <p className="auth-visual-sub">
+            Review gym approvals, oversee member accounts, and monitor platform
+            activity with precision.
           </p>
-        )}
-        {app !== "admin" && (
-          <button className="textbtn" onClick={() => set(!register)}>
-            {register ? "Already registered? Sign in" : "Create an account"}{" "}
-            <ArrowUpRight size={14} />
-          </button>
-        )}
-        {demo && (
-          <div className="demoLogins">
-            <p className="eyebrow">Demo accounts</p>
-            {(app === "users"
-              ? ["member", "independent"]
-              : app === "gym"
-                ? ["owner", "reception", "trainer", "secondowner"]
-                : ["admin"]
-            ).map((r) => (
-              <button
-                key={r}
-                className="chip"
-                onClick={() =>
-                  signin({
-                    email: r + "@streakbar.test",
-                    password: "StreakbarDemo1!",
-                  })
-                }
-              >
-                {r}
-              </button>
-            ))}
+        </div>
+
+        <div className="auth-visual-foot">
+          <div className="auth-feature-strip">
+            {["Gym approvals", "Role governance", "Audit trail"].map(
+              (label) => (
+                <span key={label}>
+                  <Sparkles size={13} />
+                  {label}
+                </span>
+              ),
+            )}
           </div>
-        )}
+          <small>
+            <ShieldCheck size={12} /> STREAKBAR · {app.toUpperCase()} PORTAL
+          </small>
+        </div>
+      </div>
+
+      <section className="auth-panel">
+        <div className="auth-card auth-enter">
+          <div className="auth-card-head">
+            <span className="auth-icon-badge" aria-hidden="true">
+              <ShieldCheck size={22} />
+            </span>
+            <p className="eyebrow">
+              <i />
+              {app} portal
+            </p>
+            <h1>
+              Welcome back<span className="accent">.</span>
+            </h1>
+            <p className="auth-lead">
+              Sign in with your administrator credentials to continue.
+            </p>
+          </div>
+
+          <form
+            className="auth-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              await signin(
+                Object.fromEntries([...f].map(([k, v]) => [k, String(v)])),
+              );
+            }}
+          >
+            <AuthField
+              name="email"
+              label="Email"
+              type="email"
+              placeholder="admin@streakbar.test"
+              autoComplete="email"
+              Icon={Mail}
+            />
+            <AuthField
+              name="password"
+              label="Password"
+              type="password"
+              placeholder="Enter administrator password"
+              autoComplete="current-password"
+              Icon={Lock}
+            />
+            <button className="primary auth-submit-btn" disabled={busy}>
+              {busy ? (
+                <>
+                  <Loader2 size={17} className="auth-spin" aria-hidden="true" />
+                  Signing in…
+                </>
+              ) : (
+                <>
+                  <span>Sign in</span>
+                  <ArrowRight size={17} aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </form>
+
+          {error && (
+            <div role="alert" className="auth-error-box">
+              <AlertCircle size={16} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {demo && (
+            <div className="demoLogins auth-demo-box">
+              <p className="auth-demo-label">
+                <i />
+                Demo accounts
+              </p>
+              <div className="auth-demo-chips">
+                <button
+                  type="button"
+                  className="auth-demo-chip"
+                  disabled={busy}
+                  onClick={() =>
+                    signin({
+                      email: "admin@streakbar.test",
+                      password: "StreakbarDemo1!",
+                    })
+                  }
+                >
+                  admin
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </section>
     </main>
   );

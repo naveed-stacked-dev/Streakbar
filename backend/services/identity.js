@@ -1,6 +1,6 @@
 const bcrypt = require("bcryptjs");
 const { randomInt } = require("node:crypto");
-const { User } = require("../models");
+const accounts = require("./accounts");
 
 const userIdPattern = /^\p{L}{3}-\d{6}$/u;
 async function withNameCode(name, field, save, excluded) {
@@ -23,15 +23,15 @@ function withUserId(name, save) {
 function withAttendanceCode(user, save) {
   return withNameCode(user.name, "token", save, user.memberId);
 }
-async function createUser({ password, ...data }) {
+async function createUser({ password, ...data }, kind = "member") {
   const hash = await bcrypt.hash(password, 12);
   return withUserId(data.name, (memberId) =>
-    User.create({
+    accounts.create({
       ...data,
       email: data.email.toLowerCase(),
       memberId,
       password: hash,
-    }),
+    }, kind),
   );
 }
 module.exports = { createUser, userIdPattern, withUserId, withAttendanceCode };

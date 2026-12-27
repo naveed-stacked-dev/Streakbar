@@ -77,6 +77,10 @@ Configure `S3_BUCKET`, `AWS_REGION` and `CLOUDFRONT_URL` on the Streakbar API. U
 
 ## Verification
 
+The member and gym portals share passwords. Password resets expire after 30 minutes and end existing sessions across portals. Configure `USER_PORTAL_URL` and `GYM_PORTAL_URL` as trusted HTTPS origins in production. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER` and `SMTP_PASS` in the backend environment. Use `SMTP_SECURE=true` for implicit TLS (normally port 465) or `false` for STARTTLS (normally port 587). SMTP failures are logged without recipient details or reset links. Users can request a fresh link after a delivery failure.
+
+For the authentication browser suite, build all three portals with the default local API URL, then run `npm --prefix backend run test:auth-browser`. The suite starts the built portals on ports 43100, 43101 and 43102 and drives them with Chrome through an isolated local proxy. It starts a loopback SMTP inbox and uses a temporary MongoDB database on localhost. Set `AUTH_TEST_MONGO_URI` for a different test MongoDB instance or `CHROME_BIN` for another installed Chromium executable.
+
 ```sh
 npm --prefix backend run lint
 npm --prefix backend test
@@ -111,6 +115,12 @@ pm2 save
 
 
 ## Upgrade existing installations
+
+Account records live in three MongoDB collections: `memberaccounts`, `gymaccounts`, and `adminaccounts`. Gym businesses and staff assignments remain in `gyms`. Each person has one account, with a shared identity index (`accountkeys`) enforcing unique emails, Google identities and member IDs. Member and gym signup choose the owning collection. Admin accounts are created by the admin bootstrap command. Portal authorization still checks the session and the current gym role.
+
+For an existing deployment, stop all old API instances and account-writing scripts, back up MongoDB, then run `npm --prefix backend run migrate:accounts` before starting the updated API. The API also runs this migration at startup. Legacy admins go to the admin collection first. Gym staff, invitees and people with recorded gym sessions go to the gym collection. Other accounts go to the member collection. All retain their IDs, password hashes, reset state and access to the same portals. If old data contains no evidence of gym signup, the person can still sign in to the gym portal and complete onboarding.
+
+The migration can be rerun after interruption. It leaves the original `users` collection as a sensitive pre-cutover snapshot and never copies its stale password over a migrated account. Keep the old writers stopped after cutover. Restarting an old API would serve the snapshot and miss subsequent signups and password changes.
 
 Run `npm run install:apps` and then `npm --prefix backend run migrate:members`. Run the migration before serving enrollment traffic. It replaces legacy account codes with permanent global user IDs and assigns any missing gym member IDs on existing links. It is safe to repeat. The existing unique account field stores the global user ID. Account and gym database keys remain stable. Existing visits, weekly plans, subscriptions and prices recorded on new subscriptions retain their history. Historical subscriptions without price data appear as unpriced.
 

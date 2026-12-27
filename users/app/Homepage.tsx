@@ -1,4 +1,5 @@
 ﻿"use client";
+import Link from "next/link";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -41,9 +42,9 @@ function Wordmark() {
 }
 function Start() {
   return (
-    <a className="home-start" href="/today?auth=signup">
+    <Link className="home-start" href="/today?auth=signup">
       Get started <ArrowUpRight aria-hidden="true" size={18} />
-    </a>
+    </Link>
   );
 }
 
@@ -92,7 +93,7 @@ function HomeNav() {
         </button>
         <div id="home-links" className="home-links" data-open={open}>
           <a className="home-gym-link" href={process.env.NEXT_PUBLIC_GYM_URL || "http://localhost:3001"}>Gym Portal</a>
-          <a href="/today?auth=signin">Sign in</a>
+          <Link href="/today?auth=signin">Sign in</Link>
         </div>
       </nav>
     </header>
@@ -167,8 +168,8 @@ export default function Homepage({ workspaceUrl }: { workspaceUrl: string }) {
           <Wordmark />
           <nav aria-label="Footer navigation">
             <a href="#how-it-works">How it works</a>
-            <a href="/today?auth=signin">Sign in</a>
-            <a href="/today?auth=signup">Create an account</a>
+            <Link href="/today?auth=signin">Sign in</Link>
+            <Link href="/today?auth=signup">Create an account</Link>
           </nav>
         </div>
         <div className="footer-base">

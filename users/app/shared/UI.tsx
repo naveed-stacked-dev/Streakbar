@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import {
   useEffect,
   useState,
@@ -7,8 +8,20 @@ import {
 } from "react";
 import {
   X,
+  ArrowRight,
   ArrowUpRight,
+  AlertCircle,
+  Eye,
+  EyeOff,
   Flame,
+  Globe,
+  Loader2,
+  Lock,
+  Mail,
+  MapPin,
+  ShieldCheck,
+  Sparkles,
+  UserRound,
 } from "lucide-react";
 import QRCode from "qrcode";
 import GoogleSignIn from "./GoogleSignIn";
@@ -86,10 +99,95 @@ export function Form({
     </form>
   );
 }
+function AuthField({
+  name,
+  label,
+  type = "text",
+  value,
+  placeholder,
+  autoComplete,
+  Icon,
+}: {
+  name: string;
+  label: string;
+  type?: string;
+  value?: string;
+  placeholder?: string;
+  autoComplete?: string;
+  Icon: typeof Mail;
+}) {
+  const [reveal, setReveal] = useState(false);
+  const isPassword = type === "password";
+  return (
+    <label className="auth-field">
+      <span>{label}</span>
+      <div className="auth-input-wrap">
+        <Icon size={16} className="auth-input-icon" aria-hidden="true" />
+        <input
+          name={name}
+          type={isPassword && reveal ? "text" : type}
+          defaultValue={value}
+          placeholder={placeholder}
+          autoComplete={autoComplete}
+          required
+        />
+        {isPassword && (
+          <button
+            type="button"
+            className="auth-eye-btn"
+            aria-label={reveal ? "Hide password" : "Show password"}
+            onClick={() => setReveal((v) => !v)}
+          >
+            {reveal ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        )}
+      </div>
+    </label>
+  );
+}
 export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
-  const [register, set] = useState(() => app === "users" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auth") === "signup"),
-    [error, err] = useState("");
+  const [register, set] = useState(
+      () =>
+        app === "users" &&
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("auth") === "signup",
+    ),
+    [error, err] = useState(""),
+    [busy, setBusy] = useState(false);
   const demo = process.env.NEXT_PUBLIC_DEMO === "true";
+  const portalLabel =
+    app === "users"
+      ? "Member workspace"
+      : app === "gym"
+        ? "Gym portal"
+        : "Admin console";
+  const heroTitle =
+    app === "users" ? (
+      <>
+        Show up. Train. Keep your <em>streak.</em>
+      </>
+    ) : app === "gym" ? (
+      <>
+        Run the floor. Grow every <em>member.</em>
+      </>
+    ) : (
+      <>
+        Command the network. Verify <em>trust.</em>
+      </>
+    );
+  const heroSub =
+    app === "users"
+      ? "Check in with QR, follow weekly plans, and track every macro from one unified training space."
+      : app === "gym"
+        ? "Live front-desk QR passes, instant enrollments, staff roles, and real-time retention analytics."
+        : "Review gym approvals, oversee member accounts, and monitor platform activity with precision.";
+  const features =
+    app === "users"
+      ? ["Daily streaks", "Workout plans", "Nutrition studio"]
+      : app === "gym"
+        ? ["Live QR desk", "Enrollments", "Attendance reports"]
+        : ["Gym approvals", "Role governance", "Audit trail"];
+
   async function complete(token: string) {
     sessionStorage.setItem(tokenKey, token);
     sessionStorage.removeItem("signed-out");
@@ -97,6 +195,7 @@ export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
   }
   async function signin(b: Record<string, string>, signup = false) {
     err("");
+    setBusy(true);
     try {
       const { token } = await api<{ token: string }>(
         signup ? "/signup" : "/login",
@@ -106,85 +205,227 @@ export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
       await complete(token);
     } catch (e) {
       err((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
   return (
-    <main className="auth">
-      <div className="authPhoto">
-        <Logo />
-        <span>TRAINING CLUB</span>
-      </div>
-      <section>
-        <p className="eyebrow">
-          {app === "users" ? "Member workspace" : app + " portal"}
-        </p>
-        <h1>
-          {register ? "Join Streakbar" : "Welcome back"}
-          <span className="accent">.</span>
-        </h1>
-        <Form
-          label={register ? "Create account" : "Sign in"}
-          submit={async (f) =>
-            signin(
-              Object.fromEntries([...f].map(([k, v]) => [k, String(v)])),
-              register,
-            )
-          }
-        >
-          {register && <Field name="name" label="Full name" />}
-          <Field name="email" label="Email" type="email" />
-          <Field
-            name="password"
-            label={register ? "Password (at least 10 characters)" : "Password"}
-            type="password"
-          />
-          {register && (
-            <>
-              <Field name="city" label="City" value="Hyderabad" />
-              <Field
-                name="zone"
-                label="Timezone"
-                value={Intl.DateTimeFormat().resolvedOptions().timeZone}
-              />
-            </>
-          )}
-        </Form>
-        {app === "users" && <GoogleSignIn complete={complete} onError={err} />}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        {app !== "admin" && (
-          <button className="textbtn" onClick={() => set(!register)}>
-            {register ? "Already registered? Sign in" : "Create an account"}{" "}
-            <ArrowUpRight size={14} />
-          </button>
-        )}
-        {demo && (
-          <div className="demoLogins">
-            <p className="eyebrow">Demo accounts</p>
-            {(app === "users"
-              ? ["member", "independent"]
+    <main className="auth auth-shell">
+      <div className="authPhoto auth-visual">
+        <div className="auth-visual-top">
+          <Logo />
+          <span className="auth-portal-badge">
+            <i />
+            {portalLabel}
+          </span>
+        </div>
+
+        <div className="auth-visual-copy">
+          <p className="auth-visual-eyebrow">
+            {app === "users"
+              ? "Training club"
               : app === "gym"
-                ? ["owner", "reception", "trainer", "secondowner"]
-                : ["admin"]
-            ).map((r) => (
-              <button
-                key={r}
-                className="chip"
-                onClick={() =>
-                  signin({
-                    email: r + "@streakbar.test",
-                    password: "StreakbarDemo1!",
-                  })
-                }
-              >
-                {r}
-              </button>
+                ? "Operations desk"
+                : "Platform control"}
+          </p>
+          <h2>{heroTitle}</h2>
+          <p className="auth-visual-sub">{heroSub}</p>
+        </div>
+
+        <div className="auth-visual-foot">
+          <div className="auth-feature-strip">
+            {features.map((label) => (
+              <span key={label}>
+                <Sparkles size={13} />
+                {label}
+              </span>
             ))}
           </div>
-        )}
+          <small>
+            <ShieldCheck size={12} /> STREAKBAR · HYDERABAD
+          </small>
+        </div>
+      </div>
+
+      <section className="auth-panel">
+        <div className="auth-card auth-enter">
+          <div className="auth-card-head">
+            <p className="eyebrow">
+              <i />
+              {portalLabel}
+            </p>
+            <h1>
+              {register ? "Join Streakbar" : "Welcome back"}
+              <span className="accent">.</span>
+            </h1>
+            <p className="auth-lead">
+              {register
+                ? "Create your account to start building unstoppable consistency."
+                : app === "admin"
+                  ? "Sign in with your administrator credentials."
+                  : "Enter your credentials to jump back into your workspace."}
+            </p>
+          </div>
+
+          {app !== "admin" && (
+            <div className="auth-mode-switch" role="tablist" aria-label="Authentication mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!register}
+                className={!register ? "is-active" : ""}
+                onClick={() => {
+                  set(false);
+                  err("");
+                }}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={register}
+                className={register ? "is-active" : ""}
+                onClick={() => {
+                  set(true);
+                  err("");
+                }}
+              >
+                Create account
+              </button>
+            </div>
+          )}
+
+          <form
+            className="auth-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              await signin(
+                Object.fromEntries([...f].map(([k, v]) => [k, String(v)])),
+                register,
+              );
+            }}
+          >
+            {register && (
+              <AuthField
+                name="name"
+                label="Full name"
+                placeholder="Arjun Mehta"
+                autoComplete="name"
+                Icon={UserRound}
+              />
+            )}
+            <AuthField
+              name="email"
+              label="Email"
+              type="email"
+              placeholder="you@streakbar.test"
+              autoComplete="email"
+              Icon={Mail}
+            />
+            <AuthField
+              name="password"
+              label={register ? "Password (at least 10 characters)" : "Password"}
+              type="password"
+              placeholder={register ? "At least 10 characters" : "Enter your password"}
+              autoComplete={register ? "new-password" : "current-password"}
+              Icon={Lock}
+            />
+            {register && (
+              <div className="auth-field-row">
+                <AuthField
+                  name="city"
+                  label="City"
+                  value="Hyderabad"
+                  autoComplete="address-level2"
+                  Icon={MapPin}
+                />
+                <AuthField
+                  name="zone"
+                  label="Timezone"
+                  value={Intl.DateTimeFormat().resolvedOptions().timeZone}
+                  Icon={Globe}
+                />
+              </div>
+            )}
+            <button className="primary auth-submit-btn" disabled={busy}>
+              {busy ? (
+                <>
+                  <Loader2 size={17} className="auth-spin" aria-hidden="true" />
+                  Saving…
+                </>
+              ) : (
+                <>
+                  <span>{register ? "Create account" : "Sign in"}</span>
+                  <ArrowRight size={17} aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </form>
+
+          {app === "users" && <GoogleSignIn complete={complete} onError={err} />}
+
+          {error && (
+            <div role="alert" className="auth-error-box">
+              <AlertCircle size={16} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="auth-links-row">
+            {!register && (
+              <Link className="auth-link-btn" href="/forgot-password">
+                Forgot password?
+              </Link>
+            )}
+            {app !== "admin" && (
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={() => {
+                  set(!register);
+                  err("");
+                }}
+              >
+                {register ? "Already registered? Sign in" : "Create an account"}{" "}
+                <ArrowUpRight size={14} />
+              </button>
+            )}
+          </div>
+
+          {demo && (
+            <div className="demoLogins auth-demo-box">
+              <p className="auth-demo-label">
+                <i />
+                Demo accounts
+              </p>
+              <div className="auth-demo-chips">
+                {(app === "users"
+                  ? ["member", "independent"]
+                  : app === "gym"
+                    ? ["owner", "reception", "trainer", "secondowner"]
+                    : ["admin"]
+                ).map((r) => (
+                  <button
+                    type="button"
+                    key={r}
+                    className="auth-demo-chip"
+                    disabled={busy}
+                    onClick={() =>
+                      signin({
+                        email: r + "@streakbar.test",
+                        password: "StreakbarDemo1!",
+                      })
+                    }
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </section>
     </main>
   );

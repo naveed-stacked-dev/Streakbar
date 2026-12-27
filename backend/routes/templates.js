@@ -347,9 +347,7 @@ router.get(
         ? activePeriod(day)
         : { "periods.state": "accepted" }),
     });
-    const users = await require("../models")
-      .User.find({ _id: { $in: links.map((l) => l.user) } })
-      .select("name memberId");
+    const users = await require("../services/accounts").list({ _id: { $in: links.map((l) => l.user) } }, "name memberId");
     res.json({
       day,
       templates: await Template.find({ gym: req.gym.id, ...filter }).sort({

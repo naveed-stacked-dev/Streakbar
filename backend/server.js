@@ -10,6 +10,7 @@ async function start() {
     process.env.MONGO_URI || "mongodb://127.0.0.1:27017/streakbar",
   );
   await Promise.all(Object.values(require("./models")).map((m) => m.init()));
+  await require("./services/accountMigration").migrateAccounts();
   const { scheduleExpiries } = require("./services/notices");
   async function refreshExpiries() {
     try {

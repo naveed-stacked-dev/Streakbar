@@ -45,22 +45,35 @@ const period = new Schema(
   },
   { _id: false },
 );
-const User = model("User", {
+const accountFields = {
   heightCm: { type: Number, select: false },
   heightUnit: { type: String, enum: ["cm", "ft"], select: false },
   weightKg: { type: Number, select: false },
   gender: { type: String, select: false },
-  googleUid: { type: String, unique: true, sparse: true, select: false },
   phone: String,
   name: String,
   email: { type: String, unique: true },
   password: { type: String, select: false },
+  credentialVersion: { type: Number, select: false },
+  resetDigest: { type: String, sparse: true, unique: true, select: false },
+  resetExpires: { type: Date, select: false },
+  resetPortal: { type: String, select: false },
   city: String,
   zone: String,
   memberId: { type: String, unique: true, immutable: true },
   audit: [audit],
-  admin: Boolean,
   demo: Boolean,
+};
+const MemberAccount = model("MemberAccount", accountFields);
+const GymAccount = model("GymAccount", accountFields);
+const AdminAccount = model("AdminAccount", { ...accountFields, admin: { type: Boolean, default: true, immutable: true } });
+// Global keys keep signup, Google linking and member codes unique across account types.
+const AccountKey = model("AccountKey", {
+  kind: { type: String, enum: ["member", "gym", "admin"], required: true },
+  email: { type: String, unique: true, required: true },
+  memberId: { type: String, unique: true, sparse: true },
+  googleUid: { type: String, unique: true, sparse: true, select: false },
+  pending: { type: Schema.Types.Mixed, select: false },
 });
 const LocationPermission = model(
   "LocationPermission",
@@ -244,7 +257,7 @@ const Assignment = model(
   ],
 );
 const RefreshSession = model("RefreshSession", {
-  user: String, scope: String, portal: String, origin: String,
+  user: String, scope: String, portal: String, origin: String, credentialVersion: Number,
   digest: { type: String, unique: true }, expires: Date,
 }, [[{ expires: 1 }, { expireAfterSeconds: 0 }]]);
 module.exports = {
@@ -254,7 +267,7 @@ module.exports = {
   Template,
   Assignment,
   Notice,
-  User,
+  MemberAccount, GymAccount, AdminAccount, AccountKey,
   Gym,
   Link,
   Visit,

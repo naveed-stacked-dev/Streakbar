@@ -7,7 +7,8 @@ const {
   workbook,
 } = require("../services/reporting");
 const crypto = require("node:crypto");
-const { User, Gym, Link, Diet, Visit, Assignment } = require("../models");
+const accounts = require("../services/accounts");
+const { Gym, Link, Diet, Visit, Assignment } = require("../models");
 const { auth, wrap, staff, fail, limit } = require("../middleware/auth");
 const { z, str, date, email, profile } = require("../validation");
 const {
@@ -74,9 +75,9 @@ router.get(
       start = date.parse(req.query.start || offset(day, -6)),
       end = date.parse(req.query.end || day);
     if (start > end) fail(400, "Start date must precede end date.");
-    const staffUsers = await User.find({
+    const staffUsers = await accounts.list({
       _id: { $in: [...req.gym.staff, ...req.gym.invites].map((s) => s.user) },
-    }).select("name email");
+    }, "name email");
     res.json({
       gym: req.gym,
       invites: req.gym.invites.map((s) => ({
@@ -127,7 +128,7 @@ router.post(
     const b = z
       .object({ email, role: z.enum(["receptionist", "trainer"]) })
       .parse(req.body);
-    const u = await User.findOne({ email: b.email });
+    const u = await accounts.lookup({ email: b.email });
     if (!u) fail(404, "Ask the staff member to create an account first.");
     const updated = await Gym.updateOne(
       {
@@ -190,9 +191,10 @@ router.get(
       : null;
     if (id.gymMemberId && !membership)
       fail(404, "No member matches that ID at this gym.");
-    const user = await User.findOne(
+    const user = await accounts.lookup(
       membership ? { _id: membership.user } : { memberId: id.userId },
-    ).select("name phone");
+      "name phone",
+    );
     if (!user && !membership?.manual)
       fail(404, "No account matches that global user ID.");
     if (

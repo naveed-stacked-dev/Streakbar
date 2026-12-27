@@ -3,11 +3,14 @@ const express = require("express"),
   cors = require("cors"),
   helmet = require("helmet"),
   bcrypt = require("bcryptjs");
-const { User, Gym } = require("./models");
+const accounts = require("./services/accounts");
+const { Gym } = require("./models");
 const { wrap, fail, limit } = require("./middleware/auth");
 const sessions = require("./services/sessions");
 const { createUser } = require("./services/identity");
 const { z, str, email, password, zone } = require("./validation");
+// Match bcrypt verification cost for unknown and passwordless accounts.
+const dummyHash = bcrypt.hashSync(require("node:crypto").randomBytes(32).toString("hex"), 12);
 const app = express(),
   r = express.Router();
 app.set(
@@ -25,6 +28,7 @@ app.use(
   }),
   express.json({ limit: "128kb" }),
 );
+r.use(require("./routes/recovery"));
 r.use("/session", sessions.router);
 r.get("/health", (req, res) => res.json({ ok: true }));
 r.post(
@@ -36,7 +40,10 @@ r.post(
       .strict()
       .parse(req.body);
     if (req.get("X-Streakbar-Portal") === "admin") fail(403, "Administrator sign-in required.");
-    const u = await createUser(b);
+    if (req.get("X-Streakbar-Portal") && !["users", "gym"].includes(req.get("X-Streakbar-Portal")))
+      fail(400, "Unknown session portal.");
+    const u = await createUser(b, req.get("X-Streakbar-Portal") === "gym" ? "gym" : "member");
+    await require("./services/accountMail").sendNotice(u.email, "welcome");
     await sessions.issue(req, res.status(201), u);
   }),
 );
@@ -45,10 +52,12 @@ r.post(
   limit("login", 60, 600),
   wrap(async (req, res) => {
     const b = z
-      .object({ email, password: z.string().max(128) })
+      .object({ email, password: z.string().min(1).max(72).refine(value => Buffer.byteLength(value) <= 72) })
+      .strict()
       .parse(req.body);
-    const u = await User.findOne({ email: b.email }).select("+password");
-    if (!u?.password || !(await bcrypt.compare(b.password, u.password)))
+    const u = await accounts.lookup({ email: b.email }, "+password +credentialVersion");
+    const matches = await bcrypt.compare(b.password, u?.password || dummyHash);
+    if (!u?.password || !matches)
       fail(401, "Check your email and password.");
     await sessions.issue(req, res, u);
   }),

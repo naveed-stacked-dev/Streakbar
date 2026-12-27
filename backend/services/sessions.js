@@ -1,7 +1,8 @@
 const { randomBytes, createHash } = require("node:crypto");
 const { Router } = require("express");
-const { RefreshSession, User } = require("../models");
-const { fail, token, wrap } = require("../middleware/auth");
+const accounts = require("./accounts");
+const { RefreshSession, AdminAccount } = require("../models");
+const { fail, token, wrap, versionFilter, limit } = require("../middleware/auth");
 
 const cookieOptions = () => ({
   httpOnly: true,
@@ -38,13 +39,14 @@ async function issue(req, res, user, scope) {
   const portal = portalFor(req);
   if (scope === "member" && portal !== "users")
     fail(403, "Member sign-in required.");
-  if (portal === "admin" && !user.admin)
+  if (portal === "admin" && !(user instanceof AdminAccount))
     fail(403, "Platform admin access required.");
   const secret = randomBytes(32).toString("hex");
   const expires = monthsFrom(new Date(), portal === "admin" ? 1 : 3);
   const session = await RefreshSession.create({
     user: user.id,
     scope,
+    credentialVersion: user.credentialVersion || 0,
     portal,
     origin: req.get("origin") || "",
     digest: digest(secret),
@@ -57,6 +59,7 @@ async function issue(req, res, user, scope) {
 const router = Router();
 router.post(
   ["/refresh", "/logout"],
+  limit("session", 240, 60),
   wrap(async (req, res) => {
     const portal = portalFor(req);
     const name = "sb_refresh_" + portal;
@@ -82,9 +85,9 @@ router.post(
       expires: { $gt: new Date() },
     });
     if (!session) fail(401, "Your session has ended. Sign in again.");
-    const user = await User.findById(session.user);
+    const user = await accounts.lookup({ _id: session.user }, "+credentialVersion", { credentialVersion: versionFilter(session.credentialVersion) });
     if (!user) fail(401, "Account unavailable.");
-    if (portal === "admin" && !user.admin) {
+    if (portal === "admin" && !(user instanceof AdminAccount)) {
       await session.deleteOne();
       res.clearCookie(name, cookieOptions());
       fail(401, "Admin access has ended.");

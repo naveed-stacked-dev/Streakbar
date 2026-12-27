@@ -1,6 +1,6 @@
 require("dotenv").config();
 const mongoose = require("mongoose"),
-  { User, Gym, Link, Visit, Workout, Note, Diet } = require("../models"),
+  { Gym, Link, Visit, Workout, Note, Diet } = require("../models"),
   { createUser } = require("../services/identity"),
   { localDate, offset } = require("../services/time");
 const { randomUUID } = require("node:crypto");
@@ -13,6 +13,7 @@ async function run() {
     process.env.MONGO_URI || "mongodb://127.0.0.1:27017/streakbar",
   );
   await Promise.all(Object.values(require("../models")).map((m) => m.init()));
+  await require("../services/accountMigration").migrateAccounts();
   const accounts = {};
   for (const [role, name] of Object.entries({
     owner: "Isha Rao",
@@ -24,7 +25,7 @@ async function run() {
   })) {
     const email = role + "@streakbar.test";
     accounts[role] =
-      (await User.findOne({ email })) ||
+      (await require("../services/accounts").lookup({ email })) ||
       (await createUser({
         name,
         email,
@@ -32,7 +33,7 @@ async function run() {
         city: "Hyderabad",
         zone,
         demo: true,
-      }));
+      }, ["member", "independent"].includes(role) ? "member" : "gym"));
   }
   for (const [index, name] of ["Iron District", "Forma Athletics"].entries()) {
     const id = "demo-gym-" + index,

@@ -1,10 +1,11 @@
 const router = require("express").Router();
-const { User, Gym, Link, Visit } = require("../models");
+const accounts = require("../services/accounts");
+const { AdminAccount, Gym, Link, Visit } = require("../models");
 const { auth, wrap, fail } = require("../middleware/auth");
 const { z } = require("../validation");
 const { event, records } = require("../controllers/membership");
 router.use(auth, (req, res, next) => {
-  if (req.memberSession || (req.sessionPortal && req.sessionPortal !== "admin") || !req.user.admin)
+  if (req.memberSession || (req.sessionPortal && req.sessionPortal !== "admin") || !(req.user instanceof AdminAccount))
     return res.status(403).json({ error: "Platform admin access required." });
   next();
 });
@@ -16,7 +17,7 @@ router.post(
       .extend({ ownerEmail: email, requestId: z.string().uuid() })
       .parse(req.body);
     const { ownerEmail, requestId, ...fields } = input;
-    const owner = await User.findOne({ email: ownerEmail });
+    const owner = await accounts.lookup({ email: ownerEmail });
     if (!owner) fail(404, "Ask the owner to register their account first.");
     const id = "GYM-" + requestId.toUpperCase();
     const gym = await Gym.findOneAndUpdate(
@@ -38,7 +39,7 @@ router.get(
   "/",
   wrap(async (req, res) => {
     const [users, gyms, links, visits] = await Promise.all([
-      User.find().select("name email memberId city"),
+      accounts.list({}, "name email memberId city"),
       Gym.find().select("name city status demo staff"),
       records({}),
       Visit.countDocuments({ kind: "gym" }),
@@ -68,11 +69,11 @@ router.get(
     if (!gym) fail(404, "Gym unavailable.");
     res.json({
       gym,
-      owners: await User.find({
+      owners: await accounts.list({
         _id: {
           $in: gym.staff.filter((s) => s.role === "owner").map((s) => s.user),
         },
-      }).select("name email"),
+      }, "name email"),
       links: await records({ gym: gym.id }),
       visits: await Visit.find({ kind: "gym", place: gym.id }).sort({ at: -1 }),
     });
@@ -81,7 +82,7 @@ router.get(
 router.get(
   "/users/:id",
   wrap(async (req, res) => {
-    const user = await User.findById(req.params.id);
+    const user = await accounts.lookup({ _id: req.params.id });
     if (!user) fail(404, "Account unavailable.");
     res.json({
       user,
@@ -163,11 +164,10 @@ router.get(
 router.get(
   "/users/:id/export",
   wrap(async (req, res) => {
-    const u = await User.findById(req.params.id);
+    const u = await accounts.lookup({ _id: req.params.id });
     if (!u) fail(404, "User unavailable.");
     const links = await records({ user: u.id });
-    await User.updateOne(
-      { _id: u.id },
+    await u.updateOne(
       {
         $push: { audit: event(req.user.id, "Admin exported account workbook") },
       },

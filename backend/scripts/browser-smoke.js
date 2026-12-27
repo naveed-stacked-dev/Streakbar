@@ -6,7 +6,8 @@ const { chromium } = require("playwright-core"),
   path = require("node:path"),
   { randomUUID } = require("node:crypto");
 const {
-  User,
+  MemberAccount,
+  AccountKey,
   Gym,
   Link,
   Visit,
@@ -39,7 +40,7 @@ async function signup(role) {
     }),
   });
   assert.equal(r.status, 201);
-  const u = await User.findOne({ email });
+  const u = await MemberAccount.findOne({ email });
   created.push(u.id);
   ids[role] = u;
   return email;
@@ -495,7 +496,8 @@ run()
         recipient: { $in: created },
       });
       await Template.deleteMany({ user: { $in: created } });
-      await User.deleteMany({ _id: { $in: created } });
+      await AccountKey.deleteMany({ _id: { $in: created } });
+      await MemberAccount.deleteMany({ _id: { $in: created } });
       await mongoose.disconnect();
     }
   });

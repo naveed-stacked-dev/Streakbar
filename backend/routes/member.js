@@ -1,7 +1,6 @@
 const router = require("express").Router();
 const crypto = require("node:crypto");
 const {
-  User,
   Gym,
   Visit,
   Note,
@@ -179,7 +178,7 @@ router.put(
         zone,
       })
       .parse(req.body);
-    await User.updateOne({ _id: req.user.id }, { $set: b });
+    await req.user.updateOne({ $set: b });
     res.json({ ok: true });
   }),
 );

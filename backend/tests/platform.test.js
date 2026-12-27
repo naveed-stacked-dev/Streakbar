@@ -4,6 +4,7 @@ const assert = require("node:assert/strict"),
   request = require("supertest");
 const { randomUUID } = require("node:crypto");
 process.env.JWT_SECRET = randomUUID() + randomUUID();
+process.env.SMTP_HOST = "";
 const app = require("../app"),
   models = require("../models"),
   { localDate, offset, status, streak } = require("../services/time"),
@@ -27,7 +28,7 @@ const enrollment = {
 };
 test("rest day reapplication and next-date checklist preserve daily history", async () => {
   const role = "calendarTest";
-  a[role] = await models.User.create({
+  a[role] = await require("../services/accounts").create({
     email: "calendar@test.local",
     memberId: "CAL-000001",
     name: "Calendar",
@@ -107,14 +108,13 @@ before(async () => {
     "independent",
     "other",
   ])
-    a[role] = await models.User.create({
+    a[role] = await require("../services/accounts").create({
       name: role,
       email: role + "@test.local",
       memberId: role.slice(0, 3).toUpperCase() + "-000001",
       zone: "Asia/Kolkata",
       city: "Hyderabad",
-      admin: role === "admin",
-    });
+    }, role === "admin" ? "admin" : ["owner", "reception", "trainer", "other"].includes(role) ? "gym" : "member");
   const profile = {
     pin: { latitude: 17, longitude: 78 },
     name: "Test club",
@@ -299,7 +299,7 @@ test("public signup is member-only and checklist survives plan edits and fresh l
     .send({ ...b, admin: true })
     .expect(400);
   await request(app).post("/api/v1/signup").send(b).expect(201);
-  a.new = await models.User.findOne({ email: b.email });
+  a.new = await models.MemberAccount.findOne({ email: b.email });
   const weekday = new Date(day + "T12:00:00Z").getUTCDay();
   await call("new", "put", "/workouts/" + weekday, {
     items: [{ name: "Squat", sets: 3, reps: 8 }],
@@ -1213,7 +1213,7 @@ test("weekly workouts are gym scoped and published edits follow assignments with
     ],
   };
   for (const role of ["client","peer","expired"]) {
-    a[role] = await models.User.create({
+    a[role] = await require("../services/accounts").create({
       name:role,email:role+"@test.local",memberId:role.slice(0,3).toUpperCase()+"-004820",zone:club.zone,
     });
     await models.Link.create({
@@ -1279,7 +1279,7 @@ test("weekly workouts are gym scoped and published edits follow assignments with
 });
 
 test("personal attendance codes are unique, stable and preserve printed passes", async () => {
-  a.passOwner = await models.User.create({
+  a.passOwner = await require("../services/accounts").create({
     name: "Naveed", email: "passes@test.local", memberId: "NAV-122034",
     zone: "Asia/Kolkata", city: "Hyderabad",
   });

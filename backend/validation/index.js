@@ -17,6 +17,7 @@ const zone = str.refine((x) => {
 }, "Unknown timezone");
 const email = z
   .string()
+  .trim()
   .email()
   .max(254)
   .transform((x) => x.toLowerCase());

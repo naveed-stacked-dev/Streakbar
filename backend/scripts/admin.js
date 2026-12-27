@@ -1,6 +1,6 @@
 require("dotenv").config();
 const mongoose = require("mongoose"),
-  { User } = require("../models"),
+  { AdminAccount } = require("../models"),
   { createUser } = require("../services/identity"),
   v = require("../validation");
 async function run() {
@@ -9,7 +9,8 @@ async function run() {
   await mongoose.connect(
     process.env.MONGO_URI || "mongodb://127.0.0.1:27017/streakbar",
   );
-  if (await User.exists({ admin: true }))
+  await require("../services/accountMigration").migrateAccounts();
+  if (await AdminAccount.exists({}))
     throw Error("An administrator already exists.");
   await createUser({
     _id: "streakbar-bootstrap-admin",
@@ -18,8 +19,7 @@ async function run() {
     name: "Platform admin",
     city: "Hyderabad",
     zone: "Asia/Kolkata",
-    admin: true,
-  });
+  }, "admin");
   console.log("Administrator created.");
 }
 run()

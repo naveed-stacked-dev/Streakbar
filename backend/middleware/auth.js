@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken");
-const { User, Gym, RefreshSession } = require("../models");
+const accounts = require("../services/accounts");
+const { Gym, RefreshSession } = require("../models");
 const cache = require("../services/cache");
 function fail(status, message) {
   throw Object.assign(Error(message), { status });
@@ -7,7 +8,7 @@ function fail(status, message) {
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 function token(user, scope, sid) {
-  return jwt.sign({ sub: user.id, scope, sid }, process.env.JWT_SECRET, {
+  return jwt.sign({ sub: user.id, scope, sid, version: user.credentialVersion || 0 }, process.env.JWT_SECRET, {
     expiresIn: sid || scope === "member" ? "1h" : "12h",
     algorithm: "HS256",
     audience: "streakbar",
@@ -31,10 +32,9 @@ const auth = wrap(async (req, res, next) => {
     if (!session) fail(401, "Your session has ended. Sign in again.");
     req.sessionPortal = session.portal;
   }
-  req.memberSession = claims.scope === "member";
-  const account = User.findById(claims.sub);
-  if (req.path === "/me") account.select("+heightCm +heightUnit +weightKg +gender");
-  req.user = await account;
+  req.memberSession = claims.scope === "member" || req.sessionPortal === "users";
+  const select = req.path === "/me" ? "+heightCm +heightUnit +weightKg +gender" : "";
+  req.user = await accounts.lookup({ _id: claims.sub }, select, { credentialVersion: versionFilter(claims.version) });
   if (!req.user) fail(401, "Account unavailable.");
   next();
 });
@@ -61,4 +61,7 @@ function limit(name, max, seconds) {
     next();
   });
 }
-module.exports = { wrap, fail, token, auth, staff, limit };
+function versionFilter(version) {
+  return version || { $in: [null, 0] };
+}
+module.exports = { versionFilter, wrap, fail, token, auth, staff, limit };
