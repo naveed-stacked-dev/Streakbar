@@ -4,7 +4,7 @@ const { auth, wrap, fail } = require("../middleware/auth");
 const { z } = require("../validation");
 const { event, records } = require("../controllers/membership");
 router.use(auth, (req, res, next) => {
-  if (!req.user.admin)
+  if (req.memberSession || (req.sessionPortal && req.sessionPortal !== "admin") || !req.user.admin)
     return res.status(403).json({ error: "Platform admin access required." });
   next();
 });
@@ -166,7 +166,7 @@ router.get(
     );
     await workbook(res, "account-" + u.memberId, {
       Account: [
-        { name: u.name, email: u.email, memberId: u.memberId, city: u.city },
+        { name: u.name, email: u.email, userId: u.memberId, city: u.city },
       ],
       Memberships: links.flatMap((l) =>
         l.periods.map((p) => ({

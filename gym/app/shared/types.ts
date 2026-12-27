@@ -51,6 +51,7 @@ export type Gym = {
   audit: Audit[];
 };
 export type Period = {
+  address?: string;
   phone?: string;
   duration?: number;
   unit?: string;

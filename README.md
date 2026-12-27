@@ -112,7 +112,7 @@ pm2 save
 
 ## Upgrade existing installations
 
-Run `npm run install:apps` and then `npm --prefix backend run migrate:members`. The migration adds stable gym member IDs to existing accepted links and is safe to repeat. Existing visits, weekly plans, subscriptions and prices recorded on new subscriptions retain their history. Historical subscriptions without price data appear as unpriced.
+Run `npm run install:apps` and then `npm --prefix backend run migrate:members`. Run the migration before serving enrollment traffic. It replaces legacy account codes with permanent global user IDs and assigns any missing gym member IDs on existing links. It is safe to repeat. The existing unique account field stores the global user ID. Account and gym database keys remain stable. Existing visits, weekly plans, subscriptions and prices recorded on new subscriptions retain their history. Historical subscriptions without price data appear as unpriced.
 
 Owners confirm the gym pin under Listing before registered-gym camera check-in. Use current location or click the map and confirm the selected point before saving. The gym frontend uses OpenStreetMap tiles by default. Set `NEXT_PUBLIC_MAP_TILES` to a compatible tile URL before building to configure another tile service. Each new gym check-in validates the rotating code, membership and browser-reported location. The limit is 1,000 metres inclusive, maximum reported accuracy radius 100 metres, and maximum fix age 60 seconds. The API discards the reported member coordinates after validation. Previously printed personal codes remain usable through the in-app camera.
 
@@ -121,3 +121,9 @@ Configure priced membership offers in Listing before enrolling or renewing. Name
 Custom roles are gym-specific. Grant roster and export together for a roster workbook and add analytics to include visits and plan totals. Trainers retain assignment restrictions. Admin gym creation links an existing registered owner. That owner can open setup using the Gym ID. Published template assignments retain their own version and Today preserves a separate checklist per selected source.
 
 Notification expiry uses a UTC calendar month with month-end clamping. MongoDB removes expired documents asynchronously through the TTL index. Reads exclude expired documents immediately. The API creates upcoming expiry reminders at startup and hourly. It also refreshes reminders when an authorized recipient checks notifications within seven days of the end date.
+
+## Member Google sign-in
+
+Enable Google in Firebase Authentication and add the member site's hostname to Authorized domains (include localhost for local development). Copy the Firebase web app settings into the four NEXT_PUBLIC_FIREBASE variables listed in users/.env.example. Set FIREBASE_PROJECT_ID in backend/.env to the same project ID. Restart the API and rebuild the member app after configuring them. NEXT_PUBLIC_GYM_URL controls the homepage Gym Portal button.
+
+All three portals use one-hour bearer access tokens and separate persistent HTTP-only refresh cookies. Admin sessions expire one calendar month after login. Member and gym sessions expire after three calendar months. Sign-out immediately revokes the current portal session. Serve the API and portals over HTTPS on the same site (for example, sibling subdomains) and list the exact portal origins in ORIGINS for credentialed requests.

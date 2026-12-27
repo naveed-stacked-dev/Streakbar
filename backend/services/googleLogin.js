@@ -1,0 +1,59 @@
+const { getApps, initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { User } = require("../models");
+const { fail } = require("../middleware/auth");
+const { withUserId } = require("./identity");
+
+async function verify(idToken) {
+  const projectId = process.env.FIREBASE_PROJECT_ID;
+  if (!projectId) fail(503, "Google sign-in has not been configured.");
+  const app =
+    getApps().find((app) => app.name === "member-login") ||
+    initializeApp({ projectId }, "member-login");
+  try {
+    return await getAuth(app).verifyIdToken(idToken);
+  } catch {
+    fail(401, "Google sign-in could not be verified. Please try again.");
+  }
+}
+
+async function memberForGoogle(claims, zone) {
+  if (
+    !claims.uid ||
+    !claims.email ||
+    claims.email_verified !== true ||
+    claims.firebase?.sign_in_provider !== "google.com"
+  ) {
+    fail(401, "A verified Google account is required.");
+  }
+  const googleUid = claims.uid;
+  const email = claims.email.toLowerCase();
+  const name = claims.name || email.split("@")[0];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const linked = await User.findOne({ googleUid });
+    if (linked) return linked;
+    try {
+      const existing = await User.findOneAndUpdate(
+        { email, googleUid: null },
+        { $set: { googleUid } },
+        { new: true },
+      );
+      if (existing) return existing;
+      return await withUserId(name, (memberId) =>
+        User.create({
+          googleUid,
+          memberId,
+          name,
+          email,
+          zone,
+          city: "",
+        }),
+      );
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+    }
+  }
+  fail(409, "This email is already linked to another Google account.");
+}
+
+module.exports = { verify, memberForGoogle };

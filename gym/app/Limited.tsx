@@ -2,7 +2,8 @@
 import { useState, useEffect } from "react";
 import { Reports } from "./shared/Reports";
 import { Templates } from "./shared/Templates";
-import { EnrollmentFields, OfferEditor } from "./Offers";
+import Enrollment from "./Enrollment";
+import { OfferEditor } from "./Offers";
 import { Form, Field } from "./shared/UI";
 import { api } from "./shared/api";
 import type { Gym } from "./shared/types";
@@ -35,17 +36,18 @@ export default function Limited({ path }: { path: string }) {
     <div className="stack">
       {can("roster") && <Reports path={path} canExport={can("export")} />}{" "}
       {data && can("enroll") && (
-        <section className="card">
-          <Form
-            label="Request enrollment or renewal"
-            submit={(f) =>
-              write("/enroll", "POST", Object.fromEntries(f), "Request sent.")
-            }
-          >
-            <Field name="memberId" label="Platform member ID" />
-            <EnrollmentFields gym={data.gym} />
-          </Form>
-        </section>
+        <Enrollment
+          key={path}
+          gym={data.gym}
+          submit={(body, direct) =>
+            write(
+              "/enroll",
+              "POST",
+              body,
+              direct ? "Enrollment recorded." : "Request sent.",
+            )
+          }
+        />
       )}
       {data && can("plans") && (
         <>

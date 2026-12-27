@@ -121,7 +121,7 @@ async function report(g, query, analytics) {
       .flatMap((l) =>
         l.periods.map((p, i) => ({
           ...p,
-          member: l.gymMemberId || l.memberId,
+          member: l.gymMemberId,
           name: l.name,
           renewal: l.periods.slice(0, i).some((x) => x.state === "accepted"),
         })),
@@ -146,7 +146,7 @@ async function report(g, query, analytics) {
       .filter(
         (l) => !query.plan || l.periods.some((p) => p.planId === query.plan),
       )
-      .map((l) => ({ name: l.name, member: l.gymMemberId || l.memberId })),
+      .map((l) => ({ name: l.name, member: l.gymMemberId })),
     memberships: periods.map((p) => ({
       member: p.member,
       name: p.fullName || p.name,

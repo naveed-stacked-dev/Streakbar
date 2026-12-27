@@ -137,7 +137,7 @@ async function scheduleExpiries() {
     const gym = gyms.get(link.gym);
     if (!gym) continue;
     for (const p of expiring(link, gym, at)) {
-      await memberExpiry(link.user, gym, p);
+      if (!link.manual) await memberExpiry(link.user, gym, p);
       await deskNotice(
         gym,
         "expiry-" + p.id,

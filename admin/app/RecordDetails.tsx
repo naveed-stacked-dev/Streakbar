@@ -1,14 +1,12 @@
 ﻿"use client";
 import NextLink from "next/link";
-import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api } from "../../shared/api";
-import { useAccount, Auth, Loading, Title } from "../../shared/UI";
-import { RoleEditor, Reports, Download } from "../../shared/Reports";
-import type { Gym, Person, Link, Visit } from "../../shared/types";
-export default function Detail() {
-  const { kind, id } = useParams<{ kind: string; id: string }>(),
-    path = "/admin/" + kind + "/" + id,
+import { api } from "./shared/api";
+import { useAccount, Auth, Loading, Title } from "./shared/UI";
+import { RoleEditor, Reports, Download } from "./shared/Reports";
+import type { Gym, Person, Link, Visit } from "./shared/types";
+export default function Detail({ kind, id }: { kind: "users" | "gyms"; id: string }) {
+  const path = "/admin/" + kind + "/" + encodeURIComponent(id),
     a = useAccount("admin");
   const [data, set] = useState<{
       gym?: Gym;
@@ -30,7 +28,7 @@ export default function Detail() {
   if (!allowed) return <p>Platform administrator access required.</p>;
   return (
     <main className="content stack">
-      <NextLink className="textbtn" href="/">
+      <NextLink className="textbtn" href={kind === "gyms" ? "/gyms" : "/accounts"}>
         Back to administration
       </NextLink>
       <Title
@@ -117,7 +115,7 @@ export default function Detail() {
           <h2>
             {l.gymName} · {l.name}
           </h2>
-          <p>{l.gymMemberId || l.memberId}</p>
+          <p>Gym member ID {l.gymMemberId}</p>
           {l.periods.map((p) => (
             <p key={p.id}>
               {p.plan} · {p.start} – {p.end} · {p.status}

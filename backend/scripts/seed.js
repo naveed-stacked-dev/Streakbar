@@ -98,6 +98,8 @@ async function run() {
     },
     { upsert: true },
   );
+  const link = await Link.findOne({ user, gym });
+  if (!link.gymMemberId) await require("../controllers/membership").ensureMemberId(link, await Gym.findById(gym));
   for (const n of [-18, -17, -16, -15, -14, -13, -10, -8, -7, -4, -3, -2, -1]) {
     const date = offset(day, n);
     await Visit.updateOne(
@@ -111,6 +113,7 @@ async function run() {
           name: "Iron District",
           zone,
           kind: "gym",
+          membership: link.id,
           actor: user,
         },
       },
@@ -152,7 +155,7 @@ async function run() {
       notes: "Prepared by your demo trainer.",
     });
   console.log(
-    "Demo gyms and accounts ready. Member ID " + accounts.member.memberId,
+    "Demo gyms and accounts ready. Global user ID " + accounts.member.memberId,
   );
 }
 run()

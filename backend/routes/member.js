@@ -52,7 +52,7 @@ router.get(
       .select("name invites")
       .lean();
     res.json({
-      user: u,
+      user: { ...u.toObject(), userId: u.memberId },
       invites: invites.map((g) => ({
         id: g._id,
         name: g.name,

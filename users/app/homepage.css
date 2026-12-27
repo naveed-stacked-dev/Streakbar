@@ -1,0 +1,276 @@
+.marketing {
+  --pad: clamp(20px, 5vw, 88px);
+  background: #f5f0e8;
+  color: #000;
+  color-scheme: light;
+  font:
+    16px/1.45 Arial,
+    Helvetica,
+    sans-serif;
+}
+.marketing h1,
+.marketing h2,
+.marketing h3,
+.home-word {
+  font-family: Arial, Helvetica, sans-serif;
+  font-weight: 900;
+}
+.marketing a {
+  color: inherit;
+  text-decoration: none;
+}
+.marketing a:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px #000;
+}
+.home-nav {
+  height: auto;
+  padding: 16px var(--pad);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.home-nav {
+  border-bottom: 2px solid;
+}
+.home-word,
+.home-word i,
+.home-nav nav,
+.home-start {
+  display: inline-flex;
+  align-items: center;
+}
+.home-word {
+  font-size: clamp(22px, 2.4vw, 35px);
+  letter-spacing: -0.07em;
+  gap: 9px;
+}
+.home-word i {
+  align-items: flex-end;
+  gap: 2px;
+  transform: skew(-15deg);
+}
+.home-word b {
+  width: 5px;
+  height: 12px;
+  background: #fd5200;
+}
+.home-word b:nth-child(2) {
+  height: 19px;
+}
+.home-word b:last-child {
+  height: 26px;
+}
+.home-nav nav {
+  gap: clamp(10px, 2.4vw, 36px);
+  font-size: 14px;
+  font-weight: bold;
+}
+.home-nav nav a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+.marketing .home-start {
+  min-height: 46px;
+  gap: 14px;
+  padding: 0 17px;
+  background: #000;
+  color: #fff;
+  font-weight: bold;
+  justify-content: center;
+}
+.home-nav a:hover,
+.home-start:hover {
+  text-decoration: underline;
+}
+.home-hero {
+  display: grid;
+  background: #fd5200;
+  border-bottom: 2px solid;
+}
+.home-pitch {
+  padding: clamp(32px, 4vw, 70px) var(--pad);
+}
+.home-pitch h1 {
+  font-size: clamp(64px, 9vw, 155px);
+  line-height: 0.85;
+  text-transform: uppercase;
+  letter-spacing: -0.075em;
+}
+.home-pitch p {
+  border-top: 2px solid;
+  margin: 28px 0 18px;
+  padding-top: 15px;
+  max-width: 42ch;
+  font-size: clamp(16px, 1.45vw, 22px);
+}
+.home-demo {
+  position: relative;
+  margin: 0;
+  isolation: isolate;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 35px 20px;
+  background: #000;
+  overflow: hidden;
+  color: #fff;
+}
+.home-demo:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: center/cover url(/photos/training-floor.jpg);
+  filter: grayscale(1) brightness(0.48);
+}
+.home-phone {
+  width: clamp(222px, 22vw, 360px);
+  border: 6px solid #000;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 5px 7px 0 #fd5200;
+}
+.home-phone img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.home-demo figcaption {
+  background: #000;
+  padding: 5px 12px;
+  font: 700 11px/1.4 monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.home-demo figcaption span {
+  color: #fd5200;
+}
+.home-how,
+.home-close {
+  padding: clamp(38px, 5vw, 80px) var(--pad);
+}
+.marketing h2 {
+  font-size: clamp(44px, 6vw, 100px);
+  letter-spacing: -0.075em;
+  line-height: 0.96;
+}
+.home-steps {
+  display: grid;
+  gap: 30px;
+  margin-top: 25px;
+  border-top: 2px solid;
+  padding-top: 22px;
+}
+.step-photo {
+  height: clamp(145px, 15vw, 245px);
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  align-items: flex-end;
+}
+.step-photo svg {
+  box-sizing: content-box;
+  background: #fd5200;
+  padding: 13px;
+  width: 26px;
+  height: 26px;
+}
+.home-steps h3 {
+  font-size: clamp(27px, 2.5vw, 42px);
+  letter-spacing: -0.055em;
+  margin: 14px 0 5px;
+}
+.home-steps p {
+  max-width: 39ch;
+}
+.home-close {
+  background: #1a3de8;
+  color: white;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 22px;
+  border-block: 2px solid #000;
+}
+.marketing .home-footer {
+  background: #000;
+  color: #fff;
+  padding: clamp(32px, 4vw, 64px) var(--pad) 16px;
+}
+.footer-main, .footer-base, .home-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.footer-main, .footer-base {
+  justify-content: space-between;
+  gap: 16px 32px;
+}
+.footer-main .home-word {
+  font-size: clamp(32px, 4vw, 60px);
+}
+.home-footer nav {
+  gap: 0 24px;
+}
+.home-footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: bold;
+}
+.home-footer a:hover {
+  text-decoration: underline;
+}
+.footer-base {
+  margin-top: 24px;
+  border-top: 1px solid #777;
+  padding-top: 10px;
+  font-size: 14px;
+}
+.footer-base small {
+  color: #f5f0e8;
+  font-size: inherit;
+}
+@media (min-width: 760px) {
+  .home-hero {
+    grid-template-columns: 55% 45%;
+  }
+  .home-steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .home-close {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .home-close h2 {
+    max-width: 14ch;
+  }
+  .home-demo {
+    border-left: 2px solid #000;
+  }
+}
+@media (max-width: 380px) {
+  .home-nav {
+    padding-inline: 12px;
+  }
+  .home-nav .home-start {
+    gap: 5px;
+    padding-inline: 10px;
+  }
+}
+
+.home-nav .home-gym-link {
+  border: 1px solid currentColor;
+  padding: 0 12px;
+}
+@media (max-width: 520px) {
+  .home-nav { flex-wrap: wrap; gap: 8px; }
+  .home-nav nav { flex-wrap: wrap; }
+}
+

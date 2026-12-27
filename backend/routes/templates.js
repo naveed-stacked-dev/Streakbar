@@ -273,6 +273,7 @@ router.put(
 router.use(
   "/:g",
   wrap(async (req, res, next) => {
+    if (req.memberSession) fail(403, "Gym portal sign-in required.");
     const g = await Gym.findById(req.params.g);
     if (!g) fail(403, "Gym access required.");
     const grant = g.staff.find((s) => s.user === req.user.id);

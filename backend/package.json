@@ -6,7 +6,7 @@
     "dev": "node --watch server.js",
     "start": "node server.js",
     "seed": "node scripts/seed.js",
-    "migrate:members":"node scripts/member-ids.js",
+    "migrate:members": "node scripts/member-ids.js",
     "setup:admin": "node scripts/admin.js",
     "test": "node --test tests/*.test.js",
     "lint": "eslint ."
@@ -19,6 +19,7 @@
     "dotenv": "^16",
     "exceljs": "^4.4.0",
     "express": "^4.21.2",
+    "firebase-admin": "^13.10.0",
     "helmet": "^8",
     "ioredis": "^5.3.2",
     "jsonwebtoken": "^9.0.2",

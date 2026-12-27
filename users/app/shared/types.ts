@@ -6,6 +6,7 @@ export type Person = {
   email: string;
   city: string;
   zone: string;
+  userId: string;
   memberId: string;
   admin?: boolean;
   demo?: boolean;

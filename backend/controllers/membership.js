@@ -1,12 +1,32 @@
 const { Link, User, Gym, Visit } = require("../models");
 const { status, localDate, offset } = require("../services/time");
 const { fail } = require("../middleware/auth");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const event = (actor, action) => ({ actor, action, at: new Date() });
 const { notify, deskNotice } = require("../services/notices");
 async function enroll(g, actor, b) {
-  const user = await User.findOne({ memberId: b.memberId });
-  if (!user) fail(404, "Member ID was not found.");
+  const existing = b.gymMemberId
+    ? await Link.findOne({ gym: g.id, gymMemberId: b.gymMemberId })
+    : null;
+  if (b.gymMemberId && !existing)
+    fail(404, "Gym member ID was not found at this gym.");
+  const manual = b.manual === true || existing?.manual === true;
+  let userId = existing?.user;
+  if (!userId && manual) {
+    const identity = [
+      g.id,
+      b.fullName.trim().replace(/\s+/g, " ").toLowerCase(),
+      b.phone.replace(/\D/g, ""),
+    ];
+    userId =
+      "walk-in-" +
+      createHash("sha256").update(JSON.stringify(identity)).digest("hex");
+  }
+  if (!userId) {
+    const user = await User.findOne({ memberId: b.userId });
+    if (!user) fail(404, "Global user ID was not found.");
+    userId = user.id;
+  }
   const plan = g.offers.find((p) => p.id === b.planId && !p.archived);
   if (!plan) fail(400, "Select an active membership plan.");
   b.plan = plan.name;
@@ -15,21 +35,31 @@ async function enroll(g, actor, b) {
     plan.duration,
     plan.unit,
   );
-  const key = { gym: g.id, user: user.id };
-  try {
-    await Link.updateOne(key, { $setOnInsert: key }, { upsert: true });
-  } catch (e) {
-    if (e.code !== 11000) throw e;
+  const key = { gym: g.id, user: userId };
+  let membership = existing || (await Link.findOne(key));
+  if (!membership) {
+    try {
+      membership = await Link.findOneAndUpdate(
+        key,
+        { $setOnInsert: { ...key, manual } },
+        { upsert: true, new: true },
+      );
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      membership = await Link.findOne(key).orFail();
+    }
   }
+  if (!membership.gymMemberId) await ensureMemberId(membership, g);
   const period = {
     id: randomUUID(),
-    state: "pending",
+    state: manual ? "accepted" : "pending",
     plan: b.plan,
     start: b.start,
     end: b.end,
     details: b.details,
     fullName: b.fullName,
     phone: b.phone,
+    address: b.address,
     planId: plan.id,
     price: plan.price,
     currency: plan.currency,
@@ -39,6 +69,7 @@ async function enroll(g, actor, b) {
   const row = await Link.findOneAndUpdate(
     {
       ...key,
+      ...(!existing ? { "periods.0": { $exists: false } } : {}),
       periods: {
         $not: {
           $elemMatch: {
@@ -49,7 +80,15 @@ async function enroll(g, actor, b) {
         },
       },
     },
-    { $push: { periods: period, audit: event(actor, "Enrollment requested") } },
+    {
+      $push: {
+        periods: period,
+        audit: event(
+          actor,
+          manual ? "Manual enrollment recorded" : "Enrollment requested",
+        ),
+      },
+    },
     { new: true },
   );
   const saved = row
@@ -61,19 +100,27 @@ async function enroll(g, actor, b) {
           p.end === period.end &&
           p.planId === period.planId,
       );
+  if (!saved && !existing)
+    fail(409, "Already enrolled at this gym. Use the gym member ID to renew.");
   if (!saved)
     fail(409, "These dates overlap an existing subscription or request.");
-  await notify(
-    user.id,
-    g.id,
-    "user",
-    saved.id,
-    "Enrollment request",
-    g.name + " · " + saved.plan,
-    "My gym",
-    "enrollment",
-  );
-  return { id: saved.id, start: saved.start, end: saved.end };
+  if (!manual)
+    await notify(
+      userId,
+      g.id,
+      "user",
+      saved.id,
+      "Enrollment request",
+      g.name + " · " + saved.plan,
+      "My gym",
+      "enrollment",
+    );
+  return {
+    gymMemberId: membership.gymMemberId,
+    id: saved.id,
+    start: saved.start,
+    end: saved.end,
+  };
 }
 async function decide(user, id, state) {
   const query = { user, periods: { $elemMatch: { id, state } } };
@@ -131,6 +178,9 @@ async function ensureMemberId(link, gym) {
           },
         },
       );
+      link.gymMemberId = (
+        await Link.findById(link.id).select("gymMemberId").orFail()
+      ).gymMemberId;
       break;
     } catch (e) {
       if (e.code !== 11000 || attempt === 11) throw e;
@@ -149,9 +199,9 @@ async function records(query) {
       ...l,
       gymName: gym.name,
       zone: gym.zone,
-      city: u.city,
-      name: u.name,
-      memberId: u.memberId,
+      city: u?.city,
+      name: u?.name || l.periods.at(-1)?.fullName,
+      memberId: u?.memberId,
       periods: l.periods.map((p) => ({
         ...p,
         status: status(p, today),
@@ -196,21 +246,21 @@ async function metrics(g, start, end) {
 async function checkin(user, place, kind, actor, reason) {
   const at = new Date(),
     date = localDate(at, place.zone);
-  if (
-    kind === "gym" &&
-    (place.status !== "approved" ||
-      !(await Link.exists({
-        user,
-        gym: place.id,
-        periods: {
-          $elemMatch: {
-            state: "accepted",
-            start: { $lte: date },
-            end: { $gte: date },
+  const membership =
+    kind === "gym" && place.status === "approved"
+      ? await Link.exists({
+          user,
+          gym: place.id,
+          periods: {
+            $elemMatch: {
+              state: "accepted",
+              start: { $lte: date },
+              end: { $gte: date },
+            },
           },
-        },
-      })))
-  )
+        })
+      : null;
+  if (kind === "gym" && !membership)
     fail(
       403,
       "An active membership at this gym is required. Contact reception.",
@@ -218,6 +268,7 @@ async function checkin(user, place, kind, actor, reason) {
   const key = { user, place: place.id, date };
   const data = {
     ...key,
+    ...(membership && { membership: membership._id }),
     kind,
     at,
     zone: place.zone,

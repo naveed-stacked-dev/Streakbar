@@ -8,6 +8,7 @@ router.use(
     const id = req.query.gym;
     let gym;
     if (id) {
+      if (req.memberSession) fail(403, "Gym portal sign-in required.");
       gym = await Gym.findOne({ _id: id, "staff.user": req.user.id });
       if (!gym) fail(403, "Gym access required.");
     }

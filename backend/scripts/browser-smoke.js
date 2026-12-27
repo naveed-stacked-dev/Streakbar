@@ -55,7 +55,7 @@ async function page(port, mobile = false) {
   const p = await ctx.newPage();
   p.setDefaultTimeout(20000);
   await p.addInitScript(() => sessionStorage.setItem("signed-out", "1"));
-  await p.goto("http://localhost:" + port);
+  await p.goto("http://localhost:" + port + (port === 3000 ? "/today?auth=signin" : ""));
   return p;
 }
 async function login(p, email, pass = password, retry = true) {
@@ -118,7 +118,7 @@ async function run() {
     viewport: { width: 1440, height: 1000 },
   });
   await demo.addInitScript(() => sessionStorage.setItem("signed-out", "1"));
-  await demo.goto("http://localhost:3000");
+  await demo.goto("http://localhost:3000/today?auth=signin");
   await login(demo, "member@streakbar.test", "StreakbarDemo1!");
   await demo.getByRole("heading", { name: "Visit calendar" }).waitFor();
   const folder = path.resolve(__dirname, "../../.runtime");
@@ -163,7 +163,7 @@ async function run() {
   await o.getByText("Plan saved.", { exact: true }).waitFor();
   await button(o, "Enrollment");
   await o
-    .getByLabel("Member ID", { exact: true })
+    .getByLabel("Global user ID", { exact: true })
     .first()
     .fill(ids.member.memberId);
   await button(o, "Look up member");
@@ -180,6 +180,7 @@ async function run() {
     "Browser member",
   );
   await o.getByLabel("Enrollment full name").fill("Test Member");
+  await o.getByLabel("Member address").fill("12 Hill Road");
   await o.getByLabel("Enrollment phone").fill("9876543210");
   await button(o, "Send request");
   await o.getByText("Request sent for member approval.").waitFor();
@@ -291,7 +292,7 @@ async function run() {
   await button(o, "Assign trainer");
   await o.getByText("Trainer assigned.", { exact: true }).waitFor();
   await t.reload();
-  await t.getByLabel("Name or member ID").fill(ids.member.memberId);
+  await t.getByLabel("Name or member ID").fill("Browser member");
   await t.getByLabel("Effective date").fill(day);
   await t
     .getByLabel("Meals and portions", { exact: false })

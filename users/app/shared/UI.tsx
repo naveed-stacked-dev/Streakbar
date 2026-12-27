@@ -30,7 +30,8 @@ import {
   Flame,
 } from "lucide-react";
 import QRCode from "qrcode";
-import { api, field, tokenKey } from "./api";
+import GoogleSignIn from "./GoogleSignIn";
+import { api, field, tokenKey, sessionMarker, hasSession, endSession } from "./api";
 import type { Me } from "./types";
 export function Logo() {
   return (
@@ -159,9 +160,14 @@ export function Form({
   );
 }
 export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
-  const [register, set] = useState(false),
+  const [register, set] = useState(() => app === "users" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auth") === "signup"),
     [error, err] = useState("");
   const demo = process.env.NEXT_PUBLIC_DEMO === "true";
+  async function complete(token: string) {
+    sessionStorage.setItem(tokenKey, token);
+    sessionStorage.removeItem("signed-out");
+    await onLogin();
+  }
   async function signin(b: Record<string, string>, signup = false) {
     err("");
     try {
@@ -170,9 +176,7 @@ export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
         "POST",
         b,
       );
-      sessionStorage.setItem(tokenKey, token);
-      sessionStorage.removeItem("signed-out");
-      await onLogin();
+      await complete(token);
     } catch (e) {
       err((e as Error).message);
     }
@@ -218,6 +222,7 @@ export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
             </>
           )}
         </Form>
+        {app === "users" && <GoogleSignIn complete={complete} onError={err} />}
         {error && (
           <p role="alert" className="error">
             {error}
@@ -259,6 +264,7 @@ export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
 }
 const icons: Record<string, typeof Activity> = {
   Today: LayoutDashboard,
+  "Muscle Map": Dumbbell,
   "Visit calendar": CalendarDays,
   "Workout planner": Dumbbell,
   "My gym": Building2,
@@ -445,27 +451,41 @@ export function useAccount(app: string) {
     return () => clearTimeout(timer);
   }, [message, failure]);
   async function refresh() {
-    const token = sessionStorage.getItem(tokenKey);
+    const marker = localStorage.getItem(sessionMarker);
     const current = await api<Me>("/me");
-    if (token && token === sessionStorage.getItem(tokenKey)) set(current);
+    if (hasSession() && marker === localStorage.getItem(sessionMarker)) set(current);
   }
-  function logout() {
+  async function logout() {
+    try { await endSession(); }
+    catch { msg("Unable to sign out. Check your connection and retry."); fail(true); }
+  }
+  function signedOut() {
     sessionStorage.removeItem(tokenKey);
     sessionStorage.setItem("signed-out", "1");
+    localStorage.setItem(sessionMarker + "-signed-out", "1");
     set(null);
     msg("");
     setReady(true);
   }
   useEffect(() => {
-    window.addEventListener("session-ended", logout);
+    window.addEventListener("session-ended", signedOut);
+    function sessionChanged(event: StorageEvent) {
+      if (event.key !== sessionMarker) return;
+      sessionStorage.removeItem(tokenKey);
+      if (!event.newValue) signedOut();
+      else window.location.reload();
+    }
+    window.addEventListener("storage", sessionChanged);
     let live = true;
     async function init() {
       try {
         if (
-          !sessionStorage.getItem(tokenKey) &&
+          !hasSession() &&
           process.env.NEXT_PUBLIC_DEMO === "true" &&
           app === "users" &&
           !sessionStorage.getItem("signed-out") &&
+          !localStorage.getItem(sessionMarker + "-signed-out") &&
+          !new URLSearchParams(location.search).has("auth") &&
           !new URLSearchParams(location.search).has("scan")
         ) {
           const r = await api<{ token: string }>("/login", "POST", {
@@ -474,7 +494,7 @@ export function useAccount(app: string) {
           });
           sessionStorage.setItem(tokenKey, r.token);
         }
-        if (sessionStorage.getItem(tokenKey)) {
+        if (hasSession()) {
           const m = await api<Me>("/me");
           if (live) set(m);
         }
@@ -490,7 +510,8 @@ export function useAccount(app: string) {
     init();
     return () => {
       live = false;
-      window.removeEventListener("session-ended", logout);
+      window.removeEventListener("session-ended", signedOut);
+      window.removeEventListener("storage", sessionChanged);
     };
   }, [app]);
   async function act(work: () => Promise<unknown>, message = "Saved.") {

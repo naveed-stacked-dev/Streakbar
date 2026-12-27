@@ -30,7 +30,7 @@ import {
   Flame,
 } from "lucide-react";
 import QRCode from "qrcode";
-import { api, field, tokenKey } from "./api";
+import { api, field, tokenKey, sessionMarker, hasSession, endSession } from "./api";
 import type { Me } from "./types";
 export function Logo() {
   return (
@@ -445,27 +445,40 @@ export function useAccount(app: string) {
     return () => clearTimeout(timer);
   }, [message, failure]);
   async function refresh() {
-    const token = sessionStorage.getItem(tokenKey);
+    const marker = localStorage.getItem(sessionMarker);
     const current = await api<Me>("/me");
-    if (token && token === sessionStorage.getItem(tokenKey)) set(current);
+    if (hasSession() && marker === localStorage.getItem(sessionMarker)) set(current);
   }
-  function logout() {
+  async function logout() {
+    try { await endSession(); }
+    catch { msg("Unable to sign out. Check your connection and retry."); fail(true); }
+  }
+  function signedOut() {
     sessionStorage.removeItem(tokenKey);
     sessionStorage.setItem("signed-out", "1");
+    localStorage.setItem(sessionMarker + "-signed-out", "1");
     set(null);
     msg("");
     setReady(true);
   }
   useEffect(() => {
-    window.addEventListener("session-ended", logout);
+    window.addEventListener("session-ended", signedOut);
+    function sessionChanged(event: StorageEvent) {
+      if (event.key !== sessionMarker) return;
+      sessionStorage.removeItem(tokenKey);
+      if (!event.newValue) signedOut();
+      else window.location.reload();
+    }
+    window.addEventListener("storage", sessionChanged);
     let live = true;
     async function init() {
       try {
         if (
-          !sessionStorage.getItem(tokenKey) &&
+          !hasSession() &&
           process.env.NEXT_PUBLIC_DEMO === "true" &&
           app === "users" &&
           !sessionStorage.getItem("signed-out") &&
+          !localStorage.getItem(sessionMarker + "-signed-out") &&
           !new URLSearchParams(location.search).has("scan")
         ) {
           const r = await api<{ token: string }>("/login", "POST", {
@@ -474,7 +487,7 @@ export function useAccount(app: string) {
           });
           sessionStorage.setItem(tokenKey, r.token);
         }
-        if (sessionStorage.getItem(tokenKey)) {
+        if (hasSession()) {
           const m = await api<Me>("/me");
           if (live) set(m);
         }
@@ -490,7 +503,8 @@ export function useAccount(app: string) {
     init();
     return () => {
       live = false;
-      window.removeEventListener("session-ended", logout);
+      window.removeEventListener("session-ended", signedOut);
+      window.removeEventListener("storage", sessionChanged);
     };
   }, [app]);
   async function act(work: () => Promise<unknown>, message = "Saved.") {

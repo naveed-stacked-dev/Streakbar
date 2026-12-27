@@ -39,19 +39,21 @@ const period = new Schema(
     duration: Number,
     unit: String,
     fullName: String,
+    address: String,
     phone: String,
     state: String,
   },
   { _id: false },
 );
 const User = model("User", {
+  googleUid: { type: String, unique: true, sparse: true, select: false },
   phone: String,
   name: String,
   email: { type: String, unique: true },
   password: { type: String, select: false },
   city: String,
   zone: String,
-  memberId: { type: String, unique: true },
+  memberId: { type: String, unique: true, immutable: true },
   audit: [audit],
   admin: Boolean,
   demo: Boolean,
@@ -104,11 +106,19 @@ const Link = model(
     user: String,
     trainer: String,
     gymMemberId: String,
+    manual: Boolean,
     periods: [period],
     audit: [audit],
   },
   [
     [{ gym: 1, user: 1 }, { unique: true }],
+    [
+      { user: 1, gymMemberId: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { gymMemberId: { $type: "string" } },
+      },
+    ],
     [
       { gym: 1, gymMemberId: 1 },
       {
@@ -123,6 +133,7 @@ const Visit = model(
   {
     user: String,
     place: String,
+    membership: { type: String, ref: "Link" },
     kind: String,
     name: String,
     date: String,
@@ -224,7 +235,12 @@ const Assignment = model(
     ],
   ],
 );
+const RefreshSession = model("RefreshSession", {
+  user: String, scope: String, portal: String, origin: String,
+  digest: { type: String, unique: true }, expires: Date,
+}, [[{ expires: 1 }, { expireAfterSeconds: 0 }]]);
 module.exports = {
+  RefreshSession,
   LocationPermission,
   GymPhotoUpload,
   Template,

@@ -22,7 +22,7 @@ const cache = require("../services/cache");
 const desk = staff("owner", "receptionist"),
   owner = staff("owner"),
   trainer = staff("trainer");
-router.use(auth);
+router.use(auth, (req, res, next) => req.memberSession ? fail(403, "Gym portal sign-in required.") : next());
 router.post(
   "/invitations/:id",
   wrap(async (req, res) => {
@@ -167,16 +167,66 @@ router.delete(
     res.json({ ok: true });
   }),
 );
+const identifierFields = {
+  userId: str
+    .toUpperCase()
+    .regex(require("../services/identity").userIdPattern)
+    .optional(),
+  gymMemberId: str.toUpperCase().optional(),
+};
+const oneIdentifier = (b) => Boolean(b.userId) !== Boolean(b.gymMemberId);
 router.get(
   "/:g/lookup",
   permit("enroll"),
   limit("lookup", 30, 60),
   wrap(async (req, res) => {
-    const u = await User.findOne({
-      memberId: str.parse(req.query.memberId),
-    }).select("name phone memberId -_id");
-    if (!u) fail(404, "No account matches that member ID.");
-    res.json(u);
+    const id = z
+      .object(identifierFields)
+      .refine(oneIdentifier)
+      .parse(req.query);
+    const membership = id.gymMemberId
+      ? (await records({ gym: req.gym.id, gymMemberId: id.gymMemberId }))[0]
+      : null;
+    if (id.gymMemberId && !membership)
+      fail(404, "No member matches that ID at this gym.");
+    const user = await User.findOne(
+      membership ? { _id: membership.user } : { memberId: id.userId },
+    ).select("name phone");
+    if (!user && !membership?.manual)
+      fail(404, "No account matches that global user ID.");
+    if (
+      !membership &&
+      (await Link.exists({
+        gym: req.gym.id,
+        user: user.id,
+        "periods.0": { $exists: true },
+      }))
+    )
+      fail(
+        409,
+        "Already enrolled here. Find the gym member ID in Members or My gym.",
+      );
+    const periods = membership?.periods || [];
+    const latest = periods.at(-1);
+    res.json({
+      manual: membership?.manual === true,
+      address: latest?.address,
+      name: latest?.fullName || user?.name,
+      phone: latest?.phone || user?.phone,
+      periods: periods.map(({ plan, start, end, status }) => ({
+        plan,
+        start,
+        end,
+        status,
+      })),
+      totalDays: periods
+        .filter((p) => p.state === "accepted")
+        .reduce(
+          (sum, p) =>
+            sum + (Date.parse(p.end) - Date.parse(p.start)) / 86400000 + 1,
+          0,
+        ),
+    });
   }),
 );
 const offer = z.object({
@@ -245,7 +295,9 @@ router.post(
   wrap(async (req, res) => {
     const b = z
       .object({
-        memberId: str,
+        ...identifierFields,
+        manual: z.literal(true).optional(),
+        address: z.string().trim().min(1).max(500),
         planId: str,
         fullName: str.min(2),
         phone: z.string().regex(/^\+?[0-9][0-9 ()-]{5,20}[0-9]$/),
@@ -253,6 +305,9 @@ router.post(
 
         details: z.string().max(500).default(""),
       })
+      .refine((b) =>
+        b.manual ? !b.gymMemberId && !b.userId : oneIdentifier(b),
+      )
       .parse(req.body);
     res.json(await enroll(req.gym, req.user.id, b));
   }),
@@ -291,10 +346,15 @@ router.post(
   desk,
   limit("manual", 60, 60),
   wrap(async (req, res) => {
-    const b = z.object({ memberId: str, reason: str }).parse(req.body),
-      u = await User.findOne({ memberId: b.memberId });
-    if (!u) fail(404, "Member unavailable.");
-    res.json(await checkin(u.id, req.gym, "gym", req.user.id, b.reason));
+    const b = z
+        .object({ gymMemberId: str.toUpperCase(), reason: str })
+        .parse(req.body),
+      link = await Link.findOne({
+        gym: req.gym.id,
+        gymMemberId: b.gymMemberId,
+      });
+    if (!link) fail(404, "Member unavailable.");
+    res.json(await checkin(link.user, req.gym, "gym", req.user.id, b.reason));
   }),
 );
 router.put(
@@ -367,7 +427,7 @@ router.get(
       rows: rows.map((r) => ({
         user: r.user,
         name: r.name,
-        memberId: r.memberId,
+        gymMemberId: r.gymMemberId,
       })),
       diets: await Diet.find({
         gym: req.gym.id,

@@ -1,14 +1,14 @@
 const jwt = require("jsonwebtoken");
-const { User, Gym } = require("../models");
+const { User, Gym, RefreshSession } = require("../models");
 const cache = require("../services/cache");
 function fail(status, message) {
   throw Object.assign(Error(message), { status });
 }
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
-function token(user) {
-  return jwt.sign({ sub: user.id }, process.env.JWT_SECRET, {
-    expiresIn: "12h",
+function token(user, scope, sid) {
+  return jwt.sign({ sub: user.id, scope, sid }, process.env.JWT_SECRET, {
+    expiresIn: sid || scope === "member" ? "1h" : "12h",
     algorithm: "HS256",
     audience: "streakbar",
   });
@@ -24,6 +24,14 @@ const auth = wrap(async (req, res, next) => {
   } catch {
     fail(401, "Sign in to continue.");
   }
+  if (claims.sid) {
+    const session = await RefreshSession.findOne({
+      _id: claims.sid, user: claims.sub, expires: { $gt: new Date() },
+    }).select("portal").lean();
+    if (!session) fail(401, "Your session has ended. Sign in again.");
+    req.sessionPortal = session.portal;
+  }
+  req.memberSession = claims.scope === "member";
   req.user = await User.findById(claims.sub);
   if (!req.user) fail(401, "Account unavailable.");
   next();

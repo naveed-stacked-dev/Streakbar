@@ -20,12 +20,16 @@ function call(role, method, path, b) {
     .set("Authorization", "Bearer " + token(a[role]));
   return b ? r.send(b) : r;
 }
-const enrollment = { fullName: "Test member", phone: "9876543210" };
+const enrollment = {
+  fullName: "Test member",
+  address: "12 Hill Road",
+  phone: "9876543210",
+};
 test("rest day reapplication and next-date checklist preserve daily history", async () => {
   const role = "calendarTest";
   a[role] = await models.User.create({
     email: "calendar@test.local",
-    memberId: randomUUID(),
+    memberId: "CAL-000001",
     name: "Calendar",
     zone: "Asia/Kolkata",
     city: "Hyderabad",
@@ -106,7 +110,7 @@ before(async () => {
     a[role] = await models.User.create({
       name: role,
       email: role + "@test.local",
-      memberId: randomUUID(),
+      memberId: role.slice(0, 3).toUpperCase() + "-000001",
       zone: "Asia/Kolkata",
       city: "Hyderabad",
       admin: role === "admin",
@@ -163,7 +167,7 @@ after(async () => {
 });
 test("gym scope, subscription consent, inclusive renewals, concurrent attendance and trainer visibility", async () => {
   const path = "/gyms/" + gym,
-    b = { memberId: a.member.memberId, ...enrollment, start: day, end: day };
+    b = { userId: a.member.memberId, ...enrollment, start: day, end: day };
   await call("owner", "get", "/gyms/" + other + "/dashboard").expect(403);
   await call("reception", "put", path + "/profile", {}).expect(403);
   await call("member", "get", "/admin").expect(403);
@@ -194,6 +198,8 @@ test("gym scope, subscription consent, inclusive renewals, concurrent attendance
     }).expect(200);
   await call("reception", "post", path + "/enroll", {
     ...b,
+    userId: undefined,
+    gymMemberId: link.gymMemberId,
     start: day,
     planId: (
       await call("owner", "post", path + "/plans", {
@@ -207,6 +213,8 @@ test("gym scope, subscription consent, inclusive renewals, concurrent attendance
   }).expect(409);
   await call("reception", "post", path + "/enroll", {
     ...b,
+    userId: undefined,
+    gymMemberId: link.gymMemberId,
     start: offset(day, 1),
     end: offset(day, 30),
   }).expect(200);
@@ -215,6 +223,7 @@ test("gym scope, subscription consent, inclusive renewals, concurrent attendance
       call("member", "post", "/scan", { code, fix: fix() }).expect(200),
     ),
   );
+  assert.equal(scans[0].body.membership, link.id);
   assert.equal(new Set(scans.map((s) => s.body._id)).size, 1);
   await call("member", "post", "/scan", { code: "invalid" }).expect(410);
   await cache.set("streakbar:scan:" + code, gym, 1);
@@ -321,7 +330,7 @@ test("expired subscription, declined request, manual attendance and audited corr
   const path = "/gyms/" + gym,
     user = a.independent;
   await call("owner", "post", path + "/enroll", {
-    memberId: user.memberId,
+    userId: user.memberId,
     ...enrollment,
     start: offset(day, -4),
     end: offset(day, -1),
@@ -333,7 +342,7 @@ test("expired subscription, declined request, manual attendance and audited corr
   const code = (await call("reception", "post", path + "/qr")).body.code;
   await call("independent", "post", "/scan", { code, fix: fix() }).expect(403);
   await call("owner", "post", path + "/enroll", {
-    memberId: user.memberId,
+    gymMemberId: link.gymMemberId,
     ...enrollment,
     start: day,
     end: day,
@@ -343,11 +352,11 @@ test("expired subscription, declined request, manual attendance and audited corr
     state: "declined",
   }).expect(200);
   await call("reception", "post", path + "/manual", {
-    memberId: user.memberId,
+    gymMemberId: link.gymMemberId,
     reason: "Camera unavailable",
   }).expect(403);
   await call("owner", "post", path + "/enroll", {
-    memberId: user.memberId,
+    gymMemberId: link.gymMemberId,
     ...enrollment,
     start: day,
     end: day,
@@ -358,10 +367,11 @@ test("expired subscription, declined request, manual attendance and audited corr
   }).expect(200);
   const v = (
     await call("reception", "post", path + "/manual", {
-      memberId: user.memberId,
+      gymMemberId: link.gymMemberId,
       reason: "Camera unavailable",
     }).expect(200)
   ).body;
+  assert.equal(v.membership, link.id);
   assert.equal(v.actor, a.reception.id);
   assert.equal(v.reason, "Camera unavailable");
   await call("other", "put", "/gyms/" + other + "/attendance/" + v._id, {
@@ -840,4 +850,295 @@ test("map permission choices are persisted per account and browser", async () =>
     ).choice,
     "granted",
   );
+});
+
+test("switch gyms and renew using only the local membership history", async () => {
+  const member = a.new;
+  assert.match(member.memberId, /^NEW-\d{6}$/);
+  const first = "/gyms/" + gym,
+    second = "/gyms/" + other;
+  const details = { ...enrollment, userId: member.memberId, start: day };
+  const lookup = await call(
+    "owner",
+    "get",
+    first + "/lookup?userId=" + member.memberId,
+  ).expect(200);
+  assert.equal(lookup.body.name, member.name);
+  const initial = await Promise.all(
+    [1, 2].map(() =>
+      call("owner", "post", first + "/enroll", details).expect(200),
+    ),
+  );
+  const membership = initial[0].body;
+  assert.equal(initial[1].body.id, membership.id);
+  assert.equal(initial[1].body.gymMemberId, membership.gymMemberId);
+  await call("new", "post", "/requests/" + membership.id, {
+    state: "accepted",
+  }).expect(200);
+  const plan = (
+    await call("other", "post", second + "/plans", {
+      name: "Week pass",
+      duration: 1,
+      unit: "weeks",
+      currency: "INR",
+      price: 100,
+    }).expect(200)
+  ).body;
+  const switched = (
+    await call("other", "post", second + "/enroll", {
+      ...details,
+      planId: plan.id,
+      fullName: "Other enrollment",
+    }).expect(200)
+  ).body;
+  assert.notEqual(switched.gymMemberId, membership.gymMemberId);
+  await call("new", "post", "/requests/" + switched.id, {
+    state: "accepted",
+  }).expect(200);
+  const renew = {
+    ...enrollment,
+    gymMemberId: membership.gymMemberId,
+    start: offset(day, 1),
+  };
+  await call(
+    "other",
+    "get",
+    second + "/lookup?gymMemberId=" + membership.gymMemberId,
+  ).expect(404);
+  await call("other", "post", second + "/enroll", {
+    ...renew,
+    planId: plan.id,
+  }).expect(404);
+  await call("other", "post", second + "/manual", {
+    gymMemberId: membership.gymMemberId,
+    reason: "Desk",
+  }).expect(404);
+  const history = (
+    await call(
+      "owner",
+      "get",
+      first + "/lookup?gymMemberId=" + membership.gymMemberId,
+    ).expect(200)
+  ).body;
+  assert.equal(history.totalDays, 1);
+  assert.equal(history.periods.length, 1);
+  assert.equal(history.name, enrollment.fullName);
+  assert.equal(history.phone, enrollment.phone);
+  const renewed = (
+    await call("owner", "post", first + "/enroll", renew).expect(200)
+  ).body;
+  assert.equal(renewed.gymMemberId, membership.gymMemberId);
+  assert.notEqual(renewed.id, membership.id);
+  await call("new", "post", "/requests/" + renewed.id, {
+    state: "accepted",
+  }).expect(200);
+  const me = (await call("new", "get", "/me").expect(200)).body;
+  assert.equal(me.user.userId, member.memberId);
+  assert.equal(me.links.length, 2);
+  assert.equal(me.links.find((l) => l.gym === gym).periods.length, 2);
+  assert.equal(me.links.find((l) => l.gym === other).periods.length, 1);
+});
+
+test("walk-in enrollment records an address, supports check-in and renews locally", async () => {
+  const path = "/gyms/" + gym;
+  const body = {
+    ...enrollment,
+    fullName: "Walk-in Member",
+    manual: true,
+    start: day,
+  };
+  await call("owner", "post", path + "/enroll", {
+    ...body,
+    address: " ",
+  }).expect(400);
+  const created = (
+    await call("owner", "post", path + "/enroll", body).expect(200)
+  ).body;
+  const retry = (
+    await call("owner", "post", path + "/enroll", body).expect(200)
+  ).body;
+  assert.equal(retry.id, created.id);
+  const id = created.gymMemberId;
+  const details = (
+    await call("owner", "get", path + "/lookup?gymMemberId=" + id).expect(200)
+  ).body;
+  assert.equal(details.address, body.address);
+  assert.equal(details.manual, true);
+  assert.equal(details.periods[0].status, "active");
+  await call("owner", "post", path + "/manual", {
+    gymMemberId: id,
+    reason: "Walk-in visit",
+  }).expect(200);
+  await call("owner", "post", path + "/enroll", {
+    ...enrollment,
+    gymMemberId: id,
+    start: offset(day, 1),
+  }).expect(200);
+  const row = (
+    await call("owner", "get", path + "/dashboard").expect(200)
+  ).body.rows.find((r) => r.gymMemberId === id);
+  assert.equal(row.periods.length, 2);
+  assert.equal(row.periods[1].state, "accepted");
+  assert.equal(row.periods[0].address, body.address);
+  await call(
+    "other",
+    "get",
+    "/gyms/" + other + "/lookup?gymMemberId=" + id,
+  ).expect(404);
+});
+
+test("Google member login creates once, links existing accounts, and issues member-only sessions", async (t) => {
+  const google = require("../services/googleLogin");
+  const claims = {
+    uid: "google-user",
+    email: "google@test.local",
+    email_verified: true,
+    name: "Google Member",
+    firebase: { sign_in_provider: "google.com" },
+  };
+  t.mock.method(google, "verify", async () => claims);
+  const login = () =>
+    request(app)
+      .post("/api/v1/login/google")
+      .send({ idToken: "fixture", zone: "UTC" });
+  const [first, second] = await Promise.all([
+    login().expect(200),
+    login().expect(200),
+  ]);
+  const me = async (r) =>
+    (
+      await request(app)
+        .get("/api/v1/me")
+        .set("Authorization", "Bearer " + r.body.token)
+        .expect(200)
+    ).body.user;
+  assert.equal((await me(first))._id, (await me(second))._id);
+  assert.match((await me(first)).userId, /^GOO-\d{6}$/);
+  await request(app)
+    .post("/api/v1/login")
+    .send({ email: claims.email, password: "any-password" })
+    .expect(401);
+  claims.uid = "existing-admin";
+  claims.email = a.admin.email;
+  const linked = await login().expect(200);
+  assert.equal((await me(linked))._id, a.admin.id);
+  await request(app)
+    .get("/api/v1/admin")
+    .set("Authorization", "Bearer " + linked.body.token)
+    .expect(403);
+  await request(app)
+    .get("/api/v1/gyms/" + gym + "/dashboard")
+    .set("Authorization", "Bearer " + linked.body.token)
+    .expect(403);
+  claims.email_verified = false;
+  await login().expect(401);
+});
+
+test("member and gym sessions restore independently, expire after three months, and revoke on logout", async () => {
+  const jwt = require("jsonwebtoken");
+  const { monthsFrom } = require("../services/sessions");
+  assert.equal(
+    monthsFrom(new Date("2027-01-31T12:00:00Z"), 3).toISOString(),
+    "2027-04-30T12:00:00.000Z",
+  );
+  const credentials = {
+    email: "session@test.local",
+    password: "password-session-123",
+  };
+  const browser = request.agent(app);
+  const issue = await browser
+    .post("/api/v1/signup")
+    .set("X-Streakbar-Portal", "users")
+    .send({ ...credentials, name: "Session Member", city: "City", zone: "UTC" })
+    .expect(201);
+  assert.match(issue.headers["set-cookie"][0], /sb_refresh_users=.*HttpOnly/);
+  const claims = jwt.decode(issue.body.token);
+  assert.equal(claims.exp - claims.iat, 3600);
+  const row = await models.RefreshSession.findById(claims.sid);
+  assert.ok(Math.abs(row.expires - monthsFrom(new Date(), 3)) < 60000);
+  const gymLogin = await browser
+    .post("/api/v1/login")
+    .set("X-Streakbar-Portal", "gym")
+    .send(credentials)
+    .expect(200);
+  assert.match(gymLogin.headers["set-cookie"][0], /sb_refresh_gym=/);
+  const refresh = (portal) =>
+    browser.post("/api/v1/session/refresh").set("X-Streakbar-Portal", portal);
+  const renewed = (await refresh("users").expect(200)).body.token;
+  assert.equal(jwt.decode(renewed).sid, claims.sid);
+  await browser
+    .post("/api/v1/session/logout")
+    .set("X-Streakbar-Portal", "users")
+    .expect(204);
+  await refresh("users").expect(401);
+  await request(app)
+    .get("/api/v1/me")
+    .set("Authorization", "Bearer " + renewed)
+    .expect(401);
+  await refresh("gym").expect(200);
+  await models.RefreshSession.updateOne(
+    { _id: jwt.decode(gymLogin.body.token).sid },
+    { $set: { expires: new Date(Date.now() - 1000) } },
+  );
+  await refresh("gym").expect(401);
+  await request(app)
+    .get("/api/v1/me")
+    .set("Authorization", "Bearer " + gymLogin.body.token)
+    .expect(401);
+});
+
+test("admin sessions have a fixed one-month lifetime and independent logout", async () => {
+  const { monthsFrom } = require("../services/sessions");
+  const jwt = require("jsonwebtoken");
+  assert.equal(
+    monthsFrom(new Date("2028-01-31T12:00:00Z"), 1).toISOString(),
+    "2028-02-29T12:00:00.000Z",
+  );
+  const password = "admin-session-fixture";
+  await a.admin.updateOne({
+    password: await require("bcryptjs").hash(password, 4),
+  });
+  const browser = request.agent(app);
+  const login = (portal) =>
+    browser
+      .post("/api/v1/login")
+      .set("X-Streakbar-Portal", portal)
+      .send({ email: a.admin.email, password });
+  const refresh = (portal) =>
+    browser.post("/api/v1/session/refresh").set("X-Streakbar-Portal", portal);
+  const dashboard = (access) =>
+    request(app)
+      .get("/api/v1/admin")
+      .set("Authorization", "Bearer " + access);
+  for (const portal of ["users", "gym"]) {
+    const other = await login(portal).expect(200);
+    await dashboard(other.body.token).expect(403);
+  }
+  const first = await login("admin").expect(200);
+  assert.match(first.headers["set-cookie"][0], /sb_refresh_admin=.*HttpOnly/);
+  const claims = jwt.decode(first.body.token);
+  assert.equal(claims.exp - claims.iat, 3600);
+  const session = await models.RefreshSession.findById(claims.sid);
+  assert.ok(Math.abs(session.expires - monthsFrom(new Date(), 1)) < 60000);
+  const renewed = await refresh("admin").expect(200);
+  await dashboard(renewed.body.token).expect(200);
+  assert.equal(
+    +(await models.RefreshSession.findById(claims.sid)).expires,
+    +session.expires,
+  );
+  await browser
+    .post("/api/v1/session/logout")
+    .set("X-Streakbar-Portal", "admin")
+    .expect(204);
+  await refresh("admin").expect(401);
+  await dashboard(renewed.body.token).expect(401);
+  await refresh("users").expect(200);
+  await refresh("gym").expect(200);
+  const next = await login("admin").expect(200);
+  await models.RefreshSession.updateOne(
+    { _id: jwt.decode(next.body.token).sid },
+    { $set: { expires: new Date(Date.now() - 1000) } },
+  );
+  await refresh("admin").expect(401);
+  await dashboard(next.body.token).expect(401);
 });

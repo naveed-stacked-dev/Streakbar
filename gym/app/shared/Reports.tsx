@@ -1,17 +1,13 @@
 ﻿"use client";
 import { useEffect, useState } from "react";
-import { api, base, tokenKey } from "./api";
+import { api, authorizedFetch } from "./api";
 import { Form, Field } from "./UI";
 type Row = Record<string, string | number>;
 export function Download({ path }: { path: string }) {
   const [error, set] = useState("");
   async function download() {
     try {
-      const r = await fetch(base + path, {
-        headers: {
-          Authorization: "Bearer " + sessionStorage.getItem(tokenKey),
-        },
-      });
+      const r = await authorizedFetch(path);
       if (!r.ok) throw Error((await r.json()).error);
       const url = URL.createObjectURL(await r.blob()),
         a = document.createElement("a");

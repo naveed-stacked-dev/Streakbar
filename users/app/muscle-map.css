@@ -1,0 +1,112 @@
+.muscle-map {
+  display: grid;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.map-stage,
+.map-index {
+  padding: 20px;
+}
+.map-stage {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  background: radial-gradient(ellipse, white, #eeeae3);
+  border-bottom: 1px solid var(--line);
+}
+.map-stage svg {
+  width: 100%;
+  height: clamp(360px, 52svh, 590px);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.map-skin {
+  fill: #e0dcd5;
+  stroke: #756f66;
+  stroke-width: 1.3;
+}
+.map-detail {
+  fill: none;
+  stroke: #978f83;
+}
+.map-stage [data-muscle] {
+  fill: #aaa59e;
+  stroke: white;
+  stroke-width: 1.4;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.map-stage .preview {
+  fill: #ffac84;
+}
+.map-stage .picked {
+  fill: var(--orange);
+  stroke: #9d3100;
+}
+.map-toggle {
+  display: flex;
+  padding: 3px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.muscle-map button {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-weight: 700;
+  border-radius: 4px;
+}
+.map-toggle button {
+  min-width: 95px;
+}
+.map-toggle [aria-pressed="true"] {
+  background: black;
+  color: white;
+}
+.map-index h2 {
+  margin: 8px 0 20px;
+}
+.map-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.map-options button {
+  text-align: left;
+  border: 1px solid var(--line);
+  padding-inline: 10px;
+}
+.map-options button:hover {
+  border-color: black;
+}
+.map-options [aria-pressed="true"] {
+  background: var(--orange);
+  border-color: black;
+}
+@media (min-width: 720px) {
+  .muscle-map {
+    grid-template-columns: 54% 46%;
+  }
+  .map-stage {
+    border-bottom: none;
+    border-right: 1px solid var(--line);
+  }
+  .map-index {
+    align-self: center;
+    padding: clamp(20px, 3vw, 58px);
+  }
+  .map-stage svg {
+    height: clamp(420px, 55svh, 680px);
+  }
+}
+@media (max-width: 719px) {
+  .map-stage {
+    padding: 12px;
+    gap: 6px;
+  }
+  .map-index {
+    padding: 16px;
+  }
+}
