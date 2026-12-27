@@ -2,9 +2,9 @@ import { notFound } from "next/navigation";
 import Workspace from "../Workspace";
 import { pageFor, routes } from "../routes";
 
-export const dynamicParams = false;
-
 export function generateStaticParams() {
+  // Avoid concurrent prerender-manifest writes during development startup.
+  if (process.env.NODE_ENV === "development") return [];
   return Object.values(routes).map((section) => ({ section }));
 }
 

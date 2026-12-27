@@ -8,11 +8,19 @@ function fail(status, message) {
 const wrap = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 function token(user, scope, sid) {
-  return jwt.sign({ sub: user.id, scope, sid, version: user.credentialVersion || 0 }, process.env.JWT_SECRET, {
-    expiresIn: sid || scope === "member" ? "1h" : "12h",
-    algorithm: "HS256",
-    audience: "streakbar",
-  });
+  const portal = Object.keys(accounts.models).find(
+    (key) => user instanceof accounts.models[key],
+  );
+  if (!portal) fail(401, "Unknown account type.");
+  return jwt.sign(
+    { sub: user.id, portal, scope, sid, version: user.credentialVersion || 0 },
+    process.env.JWT_SECRET,
+    {
+      expiresIn: sid || scope === "member" ? "1h" : "12h",
+      algorithm: "HS256",
+      audience: "streakbar",
+    },
+  );
 }
 const auth = wrap(async (req, res, next) => {
   let claims;
@@ -25,16 +33,35 @@ const auth = wrap(async (req, res, next) => {
   } catch {
     fail(401, "Sign in to continue.");
   }
+  if (!Object.hasOwn(accounts.models, claims.portal))
+    fail(401, "Please sign in again.");
+  if (
+    req.get("X-Streakbar-Portal") &&
+    req.get("X-Streakbar-Portal") !== claims.portal
+  )
+    fail(403, "Wrong portal.");
+  req.sessionPortal = claims.portal;
   if (claims.sid) {
     const session = await RefreshSession.findOne({
-      _id: claims.sid, user: claims.sub, expires: { $gt: new Date() },
-    }).select("portal").lean();
+      _id: claims.sid,
+      isolated: true,
+      portal: claims.portal,
+      user: claims.sub,
+      expires: { $gt: new Date() },
+    })
+      .select("portal")
+      .lean();
     if (!session) fail(401, "Your session has ended. Sign in again.");
     req.sessionPortal = session.portal;
   }
-  req.memberSession = claims.scope === "member" || req.sessionPortal === "users";
-  const select = req.path === "/me" ? "+heightCm +heightUnit +weightKg +gender" : "";
-  req.user = await accounts.lookup({ _id: claims.sub }, select, { credentialVersion: versionFilter(claims.version) });
+  const select =
+    req.path === "/me" ? "+heightCm +heightUnit +weightKg +gender" : "";
+  req.user = await accounts.models[claims.portal]
+    .findOne({
+      _id: claims.sub,
+      credentialVersion: versionFilter(claims.version),
+    })
+    .select(select);
   if (!req.user) fail(401, "Account unavailable.");
   next();
 });
@@ -51,9 +78,10 @@ function staff(...roles) {
 }
 function limit(name, max, seconds) {
   return wrap(async (req, res, next) => {
+    const portal = req.sessionPortal || accounts.portalFor(req);
     if (
       (await cache.increment(
-        "streakbar:limit:" + name + ":" + (req.user?.id || req.ip),
+        "streakbar:limit:" + portal + ":" + name + ":" + (req.user?.id || req.ip),
         seconds,
       )) > max
     )

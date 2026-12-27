@@ -28,6 +28,21 @@ app.use(
   }),
   express.json({ limit: "128kb" }),
 );
+r.use((req, res, next) => {
+  const origin = req.get("origin");
+  const portal = req.get("X-Streakbar-Portal");
+  if (origin && portal) {
+    const origins = {
+      users: process.env.USER_PORTAL_URL || "http://localhost:3000",
+      gym: process.env.GYM_PORTAL_URL || "http://localhost:3001",
+      admin: process.env.ADMIN_PORTAL_URL || "http://localhost:3002",
+    };
+    for (const [name, url] of Object.entries(origins)) {
+      if (name !== portal && new URL(url).origin === origin) fail(403, "Wrong portal.");
+    }
+  }
+  next();
+});
 r.use(require("./routes/recovery"));
 r.use("/session", sessions.router);
 r.get("/health", (req, res) => res.json({ ok: true }));
@@ -43,7 +58,7 @@ r.post(
     if (req.get("X-Streakbar-Portal") && !["users", "gym"].includes(req.get("X-Streakbar-Portal")))
       fail(400, "Unknown session portal.");
     const u = await createUser(b, req.get("X-Streakbar-Portal") === "gym" ? "gym" : "member");
-    await require("./services/accountMail").sendNotice(u.email, "welcome");
+    await require("./services/accountMail").sendNotice(u.email, "welcome", accounts.portalFor(req));
     await sessions.issue(req, res.status(201), u);
   }),
 );
@@ -55,7 +70,7 @@ r.post(
       .object({ email, password: z.string().min(1).max(72).refine(value => Buffer.byteLength(value) <= 72) })
       .strict()
       .parse(req.body);
-    const u = await accounts.lookup({ email: b.email }, "+password +credentialVersion");
+    const u = await accounts.models[accounts.portalFor(req)].findOne({ email: b.email }).select("+password +credentialVersion");
     const matches = await bcrypt.compare(b.password, u?.password || dummyHash);
     if (!u?.password || !matches)
       fail(401, "Check your email and password.");
@@ -69,6 +84,7 @@ r.post(
     const { idToken, zone: timezone } = z.object({
       idToken: z.string().min(1).max(16384), zone,
     }).strict().parse(req.body);
+    if (accounts.portalFor(req) !== "users") fail(403, "Member portal required.");
     const google = require("./services/googleLogin");
     const claims = await google.verify(idToken);
     const user = await google.memberForGoogle(claims, timezone);

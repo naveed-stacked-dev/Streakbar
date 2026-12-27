@@ -21,7 +21,7 @@ export default function PasswordRecovery({
   reset,
   base,
 }: {
-  portal: "users" | "gym";
+  portal: "users" | "gym" | "admin";
   reset: boolean;
   base: string;
 }) {
@@ -30,7 +30,7 @@ export default function PasswordRecovery({
   const [error, setError] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const signIn = portal === "gym" ? "/overview" : "/today?auth=signin";
+  const signIn = portal !== "users" ? "/overview" : "/today?auth=signin";
 
   useEffect(() => {
     function openLink() {
@@ -96,7 +96,7 @@ export default function PasswordRecovery({
           <Logo />
           <span className="auth-portal-badge">
             <i />
-            {portal === "gym" ? "Gym portal" : "Member workspace"}
+            {portal === "admin" ? "Admin portal" : portal === "gym" ? "Gym portal" : "Member workspace"}
           </span>
         </div>
 
@@ -139,7 +139,7 @@ export default function PasswordRecovery({
             </span>
             <p className="eyebrow">
               <i />
-              {portal === "gym" ? "Gym portal" : "Member workspace"}
+              {portal === "admin" ? "Admin portal" : portal === "gym" ? "Gym portal" : "Member workspace"}
             </p>
             <h1>
               {reset ? "Reset password" : "Forgot password"}

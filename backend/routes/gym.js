@@ -7,7 +7,7 @@ const {
   workbook,
 } = require("../services/reporting");
 const crypto = require("node:crypto");
-const accounts = require("../services/accounts");
+const { GymAccount, MemberAccount } = require("../models");
 const { Gym, Link, Diet, Visit, Assignment } = require("../models");
 const { auth, wrap, staff, fail, limit } = require("../middleware/auth");
 const { z, str, date, email, profile } = require("../validation");
@@ -23,7 +23,7 @@ const cache = require("../services/cache");
 const desk = staff("owner", "receptionist"),
   owner = staff("owner"),
   trainer = staff("trainer");
-router.use(auth, (req, res, next) => req.memberSession ? fail(403, "Gym portal sign-in required.") : next());
+router.use(auth, (req, res, next) => req.sessionPortal !== "gym" ? fail(403, "Gym portal sign-in required.") : next());
 router.post(
   "/invitations/:id",
   wrap(async (req, res) => {
@@ -75,7 +75,7 @@ router.get(
       start = date.parse(req.query.start || offset(day, -6)),
       end = date.parse(req.query.end || day);
     if (start > end) fail(400, "Start date must precede end date.");
-    const staffUsers = await accounts.list({
+    const staffUsers = await GymAccount.find({
       _id: { $in: [...req.gym.staff, ...req.gym.invites].map((s) => s.user) },
     }, "name email");
     res.json({
@@ -128,7 +128,7 @@ router.post(
     const b = z
       .object({ email, role: z.enum(["receptionist", "trainer"]) })
       .parse(req.body);
-    const u = await accounts.lookup({ email: b.email });
+    const u = await GymAccount.findOne({ email: b.email });
     if (!u) fail(404, "Ask the staff member to create an account first.");
     const updated = await Gym.updateOne(
       {
@@ -191,7 +191,7 @@ router.get(
       : null;
     if (id.gymMemberId && !membership)
       fail(404, "No member matches that ID at this gym.");
-    const user = await accounts.lookup(
+    const user = await MemberAccount.findOne(
       membership ? { _id: membership.user } : { memberId: id.userId },
       "name phone",
     );
@@ -565,4 +565,5 @@ router.get(
     await workbook(res, "gym-" + req.gym.id, sheets);
   }),
 );
+router.use((req, res) => res.sendStatus(404));
 module.exports = router;

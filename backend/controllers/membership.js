@@ -1,5 +1,4 @@
-const accounts = require("../services/accounts");
-const { Link, Gym, Visit } = require("../models");
+const { MemberAccount, Link, Gym, Visit } = require("../models");
 const { status, localDate, offset } = require("../services/time");
 const { fail } = require("../middleware/auth");
 const { createHash, randomUUID } = require("node:crypto");
@@ -24,7 +23,7 @@ async function enroll(g, actor, b) {
       createHash("sha256").update(JSON.stringify(identity)).digest("hex");
   }
   if (!userId) {
-    const user = await accounts.lookup({ memberId: b.userId });
+    const user = await MemberAccount.findOne({ memberId: b.userId });
     if (!user) fail(404, "Global user ID was not found.");
     userId = user.id;
   }
@@ -191,7 +190,7 @@ async function ensureMemberId(link, gym) {
 async function records(query) {
   const links = await Link.find(query).lean(),
     gyms = await Gym.find({ _id: { $in: links.map((l) => l.gym) } }).lean(),
-    users = await accounts.list({ _id: { $in: links.map((l) => l.user) } }, "name memberId email phone city");
+    users = await MemberAccount.find({ _id: { $in: links.map((l) => l.user) } }, "name memberId email phone city");
   return links.map((l) => {
     const gym = gyms.find((g) => g._id === l.gym),
       u = users.find((u) => u._id === l.user),

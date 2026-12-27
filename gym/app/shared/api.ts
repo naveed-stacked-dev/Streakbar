@@ -65,6 +65,7 @@ export async function authorizedFetch(path: string, init: RequestInit = {}) {
       cache: "no-store",
       headers: {
         ...init.headers,
+        "X-Streakbar-Portal": portal,
         ...(token ? { Authorization: "Bearer " + token } : {}),
       },
     });

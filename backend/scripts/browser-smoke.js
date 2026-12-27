@@ -7,7 +7,7 @@ const { chromium } = require("playwright-core"),
   { randomUUID } = require("node:crypto");
 const {
   MemberAccount,
-  AccountKey,
+  GymAccount,
   Gym,
   Link,
   Visit,
@@ -28,9 +28,10 @@ let browser;
 const ids = {};
 async function signup(role) {
   const email = role + "-" + runId + "@streakbar.test";
+  const portal = role === "member" ? "users" : "gym";
   const r = await fetch(api + "/signup", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Streakbar-Portal": portal },
     body: JSON.stringify({
       name: "Browser " + role,
       email,
@@ -40,7 +41,7 @@ async function signup(role) {
     }),
   });
   assert.equal(r.status, 201);
-  const u = await MemberAccount.findOne({ email });
+  const u = await (portal === "users" ? MemberAccount : GymAccount).findOne({ email });
   created.push(u.id);
   ids[role] = u;
   return email;
@@ -105,7 +106,7 @@ async function cameraScan(u, image) {
 async function run() {
   if (process.env.NODE_ENV === "production")
     throw Error("Local seeded demo required.");
-  await mongoose.connect(
+  await require("../services/connect")(
     process.env.MONGO_URI || "mongodb://127.0.0.1:27017/streakbar",
   );
   browser = await chromium.launch({
@@ -496,7 +497,7 @@ run()
         recipient: { $in: created },
       });
       await Template.deleteMany({ user: { $in: created } });
-      await AccountKey.deleteMany({ _id: { $in: created } });
+      await GymAccount.deleteMany({ _id: { $in: created } });
       await MemberAccount.deleteMany({ _id: { $in: created } });
       await mongoose.disconnect();
     }

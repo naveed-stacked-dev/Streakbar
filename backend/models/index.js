@@ -1,13 +1,13 @@
 const mongoose = require("mongoose");
 const { randomUUID } = require("node:crypto");
 const { Schema } = mongoose;
-function model(name, fields, indices = []) {
+function model(name, fields, indices = [], collection) {
   const schema = new Schema(
     { _id: { type: String, default: () => randomUUID() }, ...fields },
     { timestamps: true, versionKey: false },
   );
   for (const [keys, options] of indices) schema.index(keys, options);
-  return mongoose.model(name, schema);
+  return mongoose.model(name, schema, collection);
 }
 const exercise = new Schema(
   {
@@ -52,8 +52,9 @@ const accountFields = {
   gender: { type: String, select: false },
   phone: String,
   name: String,
-  email: { type: String, unique: true },
+  email: { type: String, required: true, trim: true, lowercase: true, unique: true },
   password: { type: String, select: false },
+  requiresSetup: { type: Boolean, select: false },
   credentialVersion: { type: Number, select: false },
   resetDigest: { type: String, sparse: true, unique: true, select: false },
   resetExpires: { type: Date, select: false },
@@ -64,17 +65,14 @@ const accountFields = {
   audit: [audit],
   demo: Boolean,
 };
-const MemberAccount = model("MemberAccount", accountFields);
-const GymAccount = model("GymAccount", accountFields);
-const AdminAccount = model("AdminAccount", { ...accountFields, admin: { type: Boolean, default: true, immutable: true } });
-// Global keys keep signup, Google linking and member codes unique across account types.
-const AccountKey = model("AccountKey", {
-  kind: { type: String, enum: ["member", "gym", "admin"], required: true },
-  email: { type: String, unique: true, required: true },
-  memberId: { type: String, unique: true, sparse: true },
+const MemberAccount = model("MemberAccount", {
+  ...accountFields,
   googleUid: { type: String, unique: true, sparse: true, select: false },
-  pending: { type: Schema.Types.Mixed, select: false },
-});
+}, [], "users");
+const GymAccount = model("GymAccount", accountFields, [], "gyms");
+const AdminAccount = model("AdminAccount", {
+  ...accountFields, admin: { type: Boolean, default: true, immutable: true },
+}, [], "admins");
 const LocationPermission = model(
   "LocationPermission",
   { user: String, browserId: String, choice: String },
@@ -116,7 +114,7 @@ const Gym = model("Gym", {
   invites: [{ _id: false, user: String, role: String }],
   staff: [{ _id: false, user: String, role: String }],
   audit: [audit],
-});
+}, [], "gymprofiles");
 const Link = model(
   "Link",
   {
@@ -257,7 +255,7 @@ const Assignment = model(
   ],
 );
 const RefreshSession = model("RefreshSession", {
-  user: String, scope: String, portal: String, origin: String, credentialVersion: Number,
+  isolated: Boolean, user: String, scope: String, portal: String, origin: String, credentialVersion: Number,
   digest: { type: String, unique: true }, expires: Date,
 }, [[{ expires: 1 }, { expireAfterSeconds: 0 }]]);
 module.exports = {
@@ -267,7 +265,7 @@ module.exports = {
   Template,
   Assignment,
   Notice,
-  MemberAccount, GymAccount, AdminAccount, AccountKey,
+  MemberAccount, GymAccount, AdminAccount,
   Gym,
   Link,
   Visit,

@@ -8,8 +8,7 @@ const cache = require("../services/cache");
 const { resetLink, sendNotice } = require("../services/accountMail");
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
-const portalFor = (req) =>
-  z.enum(["users", "gym"]).parse(req.get("X-Streakbar-Portal") || "users");
+const { portalFor } = accounts;
 const clearReset = { resetDigest: 1, resetExpires: 1, resetPortal: 1 };
 
 router.post(
@@ -19,27 +18,31 @@ router.post(
     const body = z.object({ email }).strict().parse(req.body);
     const portal = portalFor(req);
     const attempts = await cache.increment(
-      "streakbar:forgot:" + digest(body.email),
+      "streakbar:forgot:" + portal + ":" + digest(body.email),
       900,
     );
     if (attempts <= 5) {
       const token = randomBytes(32).toString("hex");
       const resetDigest = digest(token);
       const link = resetLink(portal, token);
-      const account = await accounts.lookup({ email: body.email }, "_id");
-      const user = account && await account.constructor.findOneAndUpdate(
-        { email: body.email, password: { $type: "string" } },
-        {
-          $set: {
-            resetDigest,
-            resetPortal: portal,
-            resetExpires: new Date(Date.now() + 30 * 60000),
+      const user = await accounts.models[portal]
+        .findOneAndUpdate(
+          {
+            email: body.email,
+            $or: [{ password: { $type: "string" } }, { requiresSetup: true }],
           },
-        },
-      ).select("email");
+          {
+            $set: {
+              resetDigest,
+              resetPortal: portal,
+              resetExpires: new Date(Date.now() + 30 * 60000),
+            },
+          },
+        )
+        .select("email");
       if (user) {
         // Keep the public response independent of SMTP latency and recipient status.
-        void sendNotice(user.email, "reset", link)
+        void sendNotice(user.email, "reset", portal, link)
           .then(async (sent) => {
             if (!sent)
               await user.constructor.updateOne(
@@ -73,20 +76,24 @@ router.post(
         400,
         "This reset link has expired or has already been used. Request a new link.",
       );
-    const account = await accounts.resetAccount({ ...query, resetExpires: { $gt: new Date() } });
-    if (!account)
-      invalid();
+    const account = await accounts.models[query.resetPortal].findOne({
+      ...query,
+      resetExpires: { $gt: new Date() },
+    });
+    if (!account) invalid();
     const hash = await bcrypt.hash(body.password, 12);
-    const user = await account.constructor.findOneAndUpdate(
-      { ...query, resetExpires: { $gt: new Date() } },
-      {
-        $set: { password: hash },
-        $unset: clearReset,
-        $inc: { credentialVersion: 1 },
-      },
-    ).select("email");
+    const user = await account.constructor
+      .findOneAndUpdate(
+        { ...query, resetExpires: { $gt: new Date() } },
+        {
+          $set: { password: hash },
+          $unset: { ...clearReset, requiresSetup: 1 },
+          $inc: { credentialVersion: 1 },
+        },
+      )
+      .select("email");
     if (!user) invalid();
-    await sendNotice(user.email, "changed");
+    await sendNotice(user.email, "changed", query.resetPortal);
     res.set("Cache-Control", "no-store").json({ ok: true });
   }),
 );

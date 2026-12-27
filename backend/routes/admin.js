@@ -1,14 +1,23 @@
 const router = require("express").Router();
-const accounts = require("../services/accounts");
+const { GymAccount, MemberAccount } = require("../models");
 const { AdminAccount, Gym, Link, Visit } = require("../models");
 const { auth, wrap, fail } = require("../middleware/auth");
 const { z } = require("../validation");
 const { event, records } = require("../controllers/membership");
 router.use(auth, (req, res, next) => {
-  if (req.memberSession || (req.sessionPortal && req.sessionPortal !== "admin") || !(req.user instanceof AdminAccount))
+  if (!(req.user instanceof AdminAccount))
     return res.status(403).json({ error: "Platform admin access required." });
   next();
 });
+router.post("/accounts", require("../middleware/auth").limit("admin-create", 10, 600),
+  wrap(async (req, res) => {
+    const { str, email, password, zone } = require("../validation");
+    const input = z.object({ name: str, city: str, email, password, zone }).strict().parse(req.body);
+    const account = await require("../services/identity").createUser(input, "admin");
+    await require("../services/accountMail").sendNotice(account.email, "welcome", "admin");
+    res.status(201).json({ id: account.id });
+  }),
+);
 router.post(
   "/gyms",
   wrap(async (req, res) => {
@@ -17,7 +26,7 @@ router.post(
       .extend({ ownerEmail: email, requestId: z.string().uuid() })
       .parse(req.body);
     const { ownerEmail, requestId, ...fields } = input;
-    const owner = await accounts.lookup({ email: ownerEmail });
+    const owner = await GymAccount.findOne({ email: ownerEmail });
     if (!owner) fail(404, "Ask the owner to register their account first.");
     const id = "GYM-" + requestId.toUpperCase();
     const gym = await Gym.findOneAndUpdate(
@@ -39,7 +48,7 @@ router.get(
   "/",
   wrap(async (req, res) => {
     const [users, gyms, links, visits] = await Promise.all([
-      accounts.list({}, "name email memberId city"),
+      MemberAccount.find({}, "name email memberId city"),
       Gym.find().select("name city status demo staff"),
       records({}),
       Visit.countDocuments({ kind: "gym" }),
@@ -69,7 +78,7 @@ router.get(
     if (!gym) fail(404, "Gym unavailable.");
     res.json({
       gym,
-      owners: await accounts.list({
+      owners: await GymAccount.find({
         _id: {
           $in: gym.staff.filter((s) => s.role === "owner").map((s) => s.user),
         },
@@ -82,7 +91,7 @@ router.get(
 router.get(
   "/users/:id",
   wrap(async (req, res) => {
-    const user = await accounts.lookup({ _id: req.params.id });
+    const user = await MemberAccount.findOne({ _id: req.params.id });
     if (!user) fail(404, "Account unavailable.");
     res.json({
       user,
@@ -164,7 +173,7 @@ router.get(
 router.get(
   "/users/:id/export",
   wrap(async (req, res) => {
-    const u = await accounts.lookup({ _id: req.params.id });
+    const u = await MemberAccount.findOne({ _id: req.params.id });
     if (!u) fail(404, "User unavailable.");
     const links = await records({ user: u.id });
     await u.updateOne(

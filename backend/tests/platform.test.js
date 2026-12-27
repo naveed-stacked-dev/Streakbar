@@ -165,6 +165,25 @@ after(async () => {
   await mongoose.disconnect();
   await cache.redis?.quit();
 });
+test("gym profile loads legacy staff and invitation records without array defaults", async (t) => {
+  const user = a.other.id;
+  const ids = [randomUUID(), randomUUID()];
+  const profiles = models.Gym.collection;
+  t.after(() => profiles.deleteMany({ _id: { $in: ids } }));
+  await profiles.insertMany([
+    { _id: ids[0], name: "Legacy", staff: [{ user, role: "trainer" }] },
+    { _id: ids[1], name: "Pending", invites: [{ user, role: "receptionist" }] },
+  ]);
+  const { body } = await call("other", "get", "/me")
+    .set("X-Streakbar-Portal", "gym")
+    .expect(200);
+  assert.equal(body.gyms.find(g => g.id === other)?.role, "owner");
+  assert.equal(body.gyms.find(g => g.id === ids[0])?.role, "trainer");
+  assert.ok(!body.gyms.some(g => g.id === ids[1]));
+  assert.deepEqual(body.invites, [
+    { id: ids[1], name: "Pending", role: "receptionist" },
+  ]);
+});
 test("gym scope, subscription consent, inclusive renewals, concurrent attendance and trainer visibility", async () => {
   const path = "/gyms/" + gym,
     b = { userId: a.member.memberId, ...enrollment, start: day, end: day };
@@ -656,7 +675,7 @@ test("personal diet and profile ownership, workout location validation", async (
     await call("member", "post", "/templates/personal", diet).expect(200)
   ).body;
   assert.deepEqual(saved.content.meals, diet.meals);
-  await call("other", "put", "/templates/personal/" + saved._id, diet).expect(
+  await call("independent", "put", "/templates/personal/" + saved._id, diet).expect(
     404,
   );
   await call("member", "put", "/templates/personal/" + saved._id, {
@@ -1033,7 +1052,7 @@ test("Google member login creates once, links existing accounts, and issues memb
   claims.uid = "existing-admin";
   claims.email = a.admin.email;
   const linked = await login().expect(200);
-  assert.equal((await me(linked))._id, a.admin.id);
+  assert.notEqual((await me(linked))._id, a.admin.id);
   await request(app)
     .get("/api/v1/admin")
     .set("Authorization", "Bearer " + linked.body.token)
@@ -1068,11 +1087,12 @@ test("member and gym sessions restore independently, expire after three months, 
   assert.equal(claims.exp - claims.iat, 3600);
   const row = await models.RefreshSession.findById(claims.sid);
   assert.ok(Math.abs(row.expires - monthsFrom(new Date(), 3)) < 60000);
+  await browser.post("/api/v1/login").set("X-Streakbar-Portal", "gym").send(credentials).expect(401);
   const gymLogin = await browser
-    .post("/api/v1/login")
+    .post("/api/v1/signup")
     .set("X-Streakbar-Portal", "gym")
-    .send(credentials)
-    .expect(200);
+    .send({ ...credentials, password: "gym password 123", name: "Gym", city: "City", zone: "UTC" })
+    .expect(201);
   assert.match(gymLogin.headers["set-cookie"][0], /sb_refresh_gym=/);
   const refresh = (portal) =>
     browser.post("/api/v1/session/refresh").set("X-Streakbar-Portal", portal);
@@ -1123,8 +1143,7 @@ test("admin sessions have a fixed one-month lifetime and independent logout", as
       .get("/api/v1/admin")
       .set("Authorization", "Bearer " + access);
   for (const portal of ["users", "gym"]) {
-    const other = await login(portal).expect(200);
-    await dashboard(other.body.token).expect(403);
+    await login(portal).expect(401);
   }
   const first = await login("admin").expect(200);
   assert.match(first.headers["set-cookie"][0], /sb_refresh_admin=.*HttpOnly/);
@@ -1144,8 +1163,8 @@ test("admin sessions have a fixed one-month lifetime and independent logout", as
     .expect(204);
   await refresh("admin").expect(401);
   await dashboard(renewed.body.token).expect(401);
-  await refresh("users").expect(200);
-  await refresh("gym").expect(200);
+  await refresh("users").expect(401);
+  await refresh("gym").expect(401);
   const next = await login("admin").expect(200);
   await models.RefreshSession.updateOne(
     { _id: jwt.decode(next.body.token).sid },

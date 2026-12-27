@@ -126,7 +126,14 @@ const data = z
 const { eligible } = require("../services/assignments");
 let providerRetry = 0;
 const foodCache = new Map();
-router.use(auth);
+router.use(auth, (req, res, next) => {
+  if (req.sessionPortal === "admin") fail(403, "Training portal required.");
+  next();
+});
+router.use(["/personal", "/mine", "/source"], (req, res, next) => {
+  if (req.sessionPortal !== "users") fail(403, "Member portal required.");
+  next();
+});
 router.get(
   "/personal",
   wrap(async (req, res) =>
@@ -283,7 +290,7 @@ router.put(
 router.use(
   "/:g",
   wrap(async (req, res, next) => {
-    if (req.memberSession) fail(403, "Gym portal sign-in required.");
+    if (req.sessionPortal !== "gym") fail(403, "Gym portal sign-in required.");
     const g = await Gym.findById(req.params.g);
     if (!g) fail(403, "Gym access required.");
     const grant = g.staff.find((s) => s.user === req.user.id);
@@ -347,7 +354,7 @@ router.get(
         ? activePeriod(day)
         : { "periods.state": "accepted" }),
     });
-    const users = await require("../services/accounts").list({ _id: { $in: links.map((l) => l.user) } }, "name memberId");
+    const users = await require("../models").MemberAccount.find({ _id: { $in: links.map((l) => l.user) } }, "name memberId");
     res.json({
       day,
       templates: await Template.find({ gym: req.gym.id, ...filter }).sort({

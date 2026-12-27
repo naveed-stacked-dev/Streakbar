@@ -39,11 +39,11 @@ for (const portal of ["users", "gym"]) {
     assert.ok(await bcrypt.compare(password, original.password));
     await post("signup", profile).expect(409);
     const other = portal === "gym" ? "users" : "gym";
-    const second = await post("login", { email, password }, other).expect(200);
+    await post("login", { email, password }, other).expect(401);
     const legacy = await request(f.app)
       .post("/api/v1/login")
       .send({ email, password })
-      .expect(200);
+      .expect(portal === "users" ? 200 : 401);
     const forgot = () => post("forgot-password", { email }).expect(202);
     const failed = await forgot();
     const unknown = await post("forgot-password", {
@@ -89,7 +89,7 @@ for (const portal of ["users", "gym"]) {
     const race = await Promise.all([reset(token), reset(token)]);
     assert.deepEqual(race.map((r) => r.status).sort(), [200, 400]);
     f.inbox.rejectMail = false;
-    for (const login of [signup, second, legacy]) {
+    for (const login of (portal === "users" ? [signup, legacy] : [signup])) {
       await request(f.app)
         .get("/api/v1/me")
         .set("Authorization", "Bearer " + login.body.token)

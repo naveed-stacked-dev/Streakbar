@@ -6,10 +6,9 @@ const mongoose = require("mongoose"),
 async function run() {
   const email = v.email.parse(process.env.ADMIN_EMAIL),
     password = v.password.parse(process.env.ADMIN_PASSWORD);
-  await mongoose.connect(
+  await require("../services/connect")(
     process.env.MONGO_URI || "mongodb://127.0.0.1:27017/streakbar",
   );
-  await require("../services/accountMigration").migrateAccounts();
   if (await AdminAccount.exists({}))
     throw Error("An administrator already exists.");
   await createUser({

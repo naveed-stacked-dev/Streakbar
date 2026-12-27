@@ -17,12 +17,16 @@ const messages = {
 
 function resetLink(portal, token) {
   const origin =
-    portal === "gym" ? process.env.GYM_PORTAL_URL : process.env.USER_PORTAL_URL;
+    portal === "admin"
+      ? process.env.ADMIN_PORTAL_URL
+      : portal === "gym"
+        ? process.env.GYM_PORTAL_URL
+        : process.env.USER_PORTAL_URL;
   const url = new URL(
     "/reset-password",
     origin ||
       (process.env.NODE_ENV !== "production"
-        ? "http://localhost:" + (portal === "gym" ? 3001 : 3000)
+        ? "http://localhost:" + { users: 3000, gym: 3001, admin: 3002 }[portal]
         : undefined),
   );
   if (process.env.NODE_ENV === "production" && url.protocol !== "https:")
@@ -31,7 +35,7 @@ function resetLink(portal, token) {
   return url.href;
 }
 
-async function sendNotice(email, kind, link) {
+async function sendNotice(email, kind, portal, link) {
   try {
     const env = process.env;
     if (!env.SMTP_HOST || !env.SMTP_FROM)
@@ -52,7 +56,13 @@ async function sendNotice(email, kind, link) {
       disableFileAccess: true,
       disableUrlAccess: true,
     });
-    const [subject, body] = messages[kind];
+    const [subject, message] = messages[kind];
+    const label = {
+      users: "User Portal",
+      gym: "Gym Portal",
+      admin: "Admin Portal",
+    }[portal];
+    const body = label + " ? " + message;
     const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
       <body style="margin:0;background:#f5f5f0;color:#18251d;font:16px/1.55 Arial,sans-serif">
       <main style="max-width:520px;margin:24px auto;padding:24px;background:white">

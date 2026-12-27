@@ -61,9 +61,10 @@ async function exercise(browser, fixture, portal) {
   const entry =
     origin + (portal === "gym" ? "/overview" : "/today?auth=signin");
   const Account = portal === "gym" ? fixture.GymAccount : fixture.MemberAccount;
-  const email = portal + "@browser.test";
-  const password = " browser password ";
-  const changed = " changed password ";
+  const email = "same@browser.test";
+  const start = fixture.messages.length;
+  const password = portal + " browser password ";
+  const changed = portal + " changed password ";
   const button = (name) =>
     page.getByRole("button", { name, exact: true }).first();
   const input = (name) => page.locator('input[name="' + name + '"]');
@@ -88,7 +89,10 @@ async function exercise(browser, fixture, portal) {
     await page.goto(origin + "/forgot-password");
     await input("email").fill(email);
     await button("Send reset link").click();
-    await page.getByText(/check your inbox/i).waitFor();
+    await page
+      .getByRole("status")
+      .filter({ hasText: /check your inbox/i })
+      .waitFor();
     const mail = await fixture.message(
       email,
       "Reset your StreakBar password",
@@ -121,7 +125,10 @@ async function exercise(browser, fixture, portal) {
   await page.evaluate(() => sessionStorage.clear());
   await page.reload();
   await button("Sign out").click();
-  await page.getByRole("button", { name: /Create account|Sign in/i }).first().waitFor();
+  await page
+    .getByRole("button", { name: /Create account|Sign in/i })
+    .first()
+    .waitFor();
   await page.goto(entry);
   await signup();
   await page
@@ -142,7 +149,7 @@ async function exercise(browser, fixture, portal) {
   // Exercise the actual forgot-password link in a signed-out browser.
   const fresh = await browser.newContext();
   const signin = await fresh.newPage();
-  signin.on("pageerror", error => console.error(portal, error.message));
+  signin.on("pageerror", (error) => console.error(portal, error.message));
   await signin.goto(entry);
   await signin.getByRole("link", { name: "Forgot password?" }).click();
   await signin.waitForURL(origin + "/forgot-password");
@@ -151,7 +158,10 @@ async function exercise(browser, fixture, portal) {
   await signin.getByLabel("Email").fill(email);
   await signin.getByRole("button", { name: "Send reset link" }).click();
   try {
-    await signin.getByText(/check your inbox/i).waitFor({ timeout: 12000 });
+    await signin
+      .getByRole("status")
+      .filter({ hasText: /check your inbox/i })
+      .waitFor({ timeout: 12000 });
   } catch (error) {
     console.error(portal, await signin.locator("body").innerText());
     throw error;
@@ -213,13 +223,108 @@ async function exercise(browser, fixture, portal) {
     await apiStatus("/gyms/" + club.id + "/dashboard", access),
     portal === "gym" ? 200 : 403,
   );
+  if (portal === "gym") {
+    const member = await fixture.MemberAccount.findOne({ email });
+    assert.notEqual(member.id, original.id);
+    const post = (path, body) =>
+      page.evaluate(
+        async ({ url, body }) => {
+          const response = await fetch(url, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Streakbar-Portal": "gym",
+              Authorization:
+                "Bearer " + sessionStorage.getItem("streakbar-session"),
+            },
+            body: JSON.stringify(body),
+          });
+          const result = await response.json();
+          if (!response.ok) throw Error(result.error);
+          return result;
+        },
+        { url: apiOrigin + "/api/v1" + path, body },
+      );
+    const day = new Date().toISOString().slice(0, 10);
+    const plan = await post("/gyms/" + club.id + "/plans", {
+      name: "Test plan",
+      price: 120,
+      currency: "INR",
+      duration: 7,
+      unit: "days",
+    });
+    await post("/gyms/" + club.id + "/enroll", {
+      userId: member.memberId,
+      start: day,
+      planId: plan.id,
+      fullName: "Browser Tester",
+      address: "Test address",
+      phone: "8888888888",
+    });
+    const trainee = await ctx.newPage();
+    await trainee.goto(origins.users + "/my-gym?auth=signin");
+    await trainee.locator("input[name=email]").fill(email);
+    await trainee
+      .locator("input[name=password]")
+      .fill("users changed password ");
+    await trainee.getByRole("button", { name: "Sign in", exact: true }).click();
+    const accepted = trainee.waitForResponse(
+      (r) => r.url().includes("/requests/") && r.status() === 200,
+    );
+    await trainee.getByRole("button", { name: "Accept", exact: true }).click();
+    await accepted;
+    const template = await post("/templates/" + club.id, {
+      name: "Independent strength",
+      kind: "workout",
+      description: "Weekly",
+      goals: ["bulk"],
+      weight: "All",
+      difficulty: "beginner",
+      focus: "strength",
+      meals: [],
+      notes: "",
+      schedule: [
+        {
+          day: new Date(day).getUTCDay(),
+          items: [{ name: "Squat", sets: 2, reps: 8 }],
+        },
+      ],
+      status: "published",
+    });
+    await post("/templates/" + club.id + "/" + template._id + "/assign", {
+      user: member.id,
+      effective: day,
+    });
+    await trainee.goto(origins.users + "/workouts");
+    await trainee
+      .getByText(/Independent strength/)
+      .first()
+      .waitFor();
+    assert.ok(
+      await fixture.Link.exists({
+        user: member.id,
+        gym: club.id,
+        "periods.state": "accepted",
+      }),
+    );
+    assert.ok(
+      await fixture.Assignment.exists({ user: member.id, gym: club.id }),
+    );
+    console.log(
+      "Same-email owner enrollment, member acceptance and workout delivery passed",
+    );
+  }
   await button("Sign out").click();
   await input("email").waitFor();
   assert.equal(await apiStatus("/me", access), 401);
   const saved = await Account.findOne({ email });
   assert.equal(original.memberId, saved.memberId);
   assert.equal(original.id, saved.id);
-  assert.equal(fixture.messages.filter(m => m.to.value[0].address === email).length, 4);
+  assert.equal(
+    fixture.messages.slice(start).filter((m) => m.to.value[0].address === email)
+      .length,
+    4,
+  );
   await ctx.close();
   console.log(portal + " browser authentication flows passed");
 }
@@ -228,6 +333,7 @@ async function main() {
   Object.assign(process.env, {
     USER_PORTAL_URL: origins.users,
     GYM_PORTAL_URL: origins.gym,
+    ADMIN_PORTAL_URL: origins.admin,
     ORIGINS: Object.values(origins).join(","),
   });
   const f = await authFixture();
@@ -276,25 +382,85 @@ async function main() {
       },
     });
     for (const portal of ["users", "gym"]) await exercise(browser, f, portal);
-    const admin = await require("../services/identity").createUser({
-      name: "Portal Admin", email: "admin@browser.test", password: "Administrative password",
-      city: "Pune", zone: "UTC",
-    }, "admin");
+    const admin = await require("../services/identity").createUser(
+      {
+        name: "Portal Admin",
+        email: "admin@browser.test",
+        password: "Administrative password",
+        city: "Pune",
+        zone: "UTC",
+      },
+      "admin",
+    );
     const page = await browser.newPage();
     await page.goto(origins.admin + "/overview");
     await page.getByLabel("Email", { exact: true }).fill(admin.email);
-    await page.getByLabel("Password", { exact: true }).fill("Administrative password");
-    const dashboard = page.waitForResponse(r => r.url() === apiOrigin + "/api/v1/admin" && r.status() === 200);
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("Administrative password");
+    const dashboard = page.waitForResponse(
+      (r) => r.url() === apiOrigin + "/api/v1/admin" && r.status() === 200,
+    );
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const { users } = await (await dashboard).json();
-    assert.equal(users.length, 3);
-    await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+    assert.equal(users.length, 1);
+    await page.goto(origins.admin + "/account");
+    const form = page
+      .locator("form")
+      .filter({ hasText: "Create administrator" });
+    await form.locator("input[name=name]").fill("New Admin");
+    await form.locator("input[name=email]").fill("same@browser.test");
+    await form
+      .locator("input[name=password]")
+      .fill("Independent administrator password");
+    await form.locator("input[name=city]").fill("Pune");
+    const created = page.waitForResponse(
+      (r) => r.url().endsWith("/admin/accounts") && r.status() === 201,
+    );
+    await form.getByRole("button").click();
+    await created;
+    assert.ok(await f.AdminAccount.exists({ email: "same@browser.test" }));
+    await page
+      .getByRole("button", { name: "Sign out", exact: true })
+      .first()
+      .click();
     await page.getByLabel("Email", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "Forgot password?" }).click();
+    await page.waitForURL(origins.admin + "/forgot-password");
+    const start = f.messages.length;
+    await page.locator("input[name=email]").fill("same@browser.test");
+    await page.getByRole("button", { name: "Send reset link" }).click();
+    const mail = await f.message(
+      "same@browser.test",
+      "Reset your StreakBar password",
+      start,
+    );
+    const link = mail.text.match(/https?:\/\/\S+/)[0];
+    assert.equal(new URL(link).origin, origins.admin);
+    await page.goto(link);
+    await page
+      .locator("input[name=password]")
+      .fill("New administrative password");
+    await page
+      .locator("input[name=confirm]")
+      .fill("New administrative password");
+    await page.getByRole("button", { name: "Change password" }).click();
+    await page.getByText(/password changed\. sign in/i).waitFor();
+    await page.getByRole("link", { name: "Back to sign in" }).click();
+    await page.locator("input[name=email]").fill("same@browser.test");
+    await page
+      .locator("input[name=password]")
+      .fill("New administrative password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Sign out", exact: true })
+      .first()
+      .waitFor();
     console.log("admin browser authentication and account directory passed");
   } finally {
     await browser?.close();
     proxy.closeAllConnections();
-    await new Promise(resolve => proxy.close(resolve));
+    await new Promise((resolve) => proxy.close(resolve));
     for (const child of children) child.kill();
     await f.close();
   }

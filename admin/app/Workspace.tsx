@@ -187,6 +187,21 @@ export default function Admin({ page }: { page: string }) {
               </div>
             </Form>
           </section>
+          <section className="card ad-panel">
+            <h2>Create administrator</h2>
+            <Form label="Create administrator" submit={(form) => a.act(
+              () => api("/admin/accounts", "POST", Object.fromEntries(form)),
+              "Administrator created.",
+            )}>
+              <div className="ad-form-grid">
+                <Field name="name" label="Full name" />
+                <Field name="email" label="Administrator email" type="email" />
+                <Field name="password" label="Password (at least 10 characters)" type="password" />
+                <Field name="city" label="City" />
+                <Field name="zone" label="Timezone" value={a.me.user.zone} />
+              </div>
+            </Form>
+          </section>
         </div>
       ) : !d ? (
         <Empty>{error || "Loading platform records…"}</Empty>

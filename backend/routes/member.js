@@ -37,15 +37,32 @@ async function personalLocations(user) {
   return passes.filter(Boolean);
 }
 
-router.use(auth);
+router.use(auth, (req, res, next) => {
+  const profile = (req.method === "GET" && req.path === "/me") ||
+    (req.method === "PUT" && req.path === "/account");
+  if (!profile && req.sessionPortal !== "users") fail(403, "Member portal required.");
+  next();
+});
 router.get(
   "/me",
   wrap(async (req, res) => {
     const u = req.user,
       user = u.id,
       day = localDate(new Date(), u.zone);
+    if (req.sessionPortal !== "users") {
+      const staff = req.sessionPortal === "gym"
+        ? await Gym.find({ $or: [{ "staff.user": user }, { "invites.user": user }] }).select("name staff invites zone city").lean()
+        : [];
+      return res.json({
+        user: { ...u.toObject(), userId: u.memberId },
+        // Lean reads skip array defaults on older gym profiles.
+        gyms: staff.flatMap(g => (g.staff ?? []).filter(s => s.user === user).map(s =>
+          ({ id: g._id, name: g.name, city: g.city, role: s.role }))),
+        invites: staff.flatMap(g => (g.invites ?? []).filter(i => i.user === user).map(i =>
+          ({ id: g._id, name: g.name, role: i.role }))),
+      });
+    }
     const [
-      gyms,
       links,
       visits,
       notes,
@@ -55,7 +72,6 @@ router.get(
       diets,
       locations,
     ] = await Promise.all([
-      Gym.find({ "staff.user": user }).select("name staff zone city").lean(),
       records({ user }),
       Visit.find({ user }).sort({ at: -1 }),
       Note.find({ user }),
@@ -68,22 +84,10 @@ router.get(
       }),
       personalLocations(u),
     ]);
-    const invites = await Gym.find({ "invites.user": user })
-      .select("name invites")
-      .lean();
     res.json({
       user: { ...u.toObject(), userId: u.memberId },
-      invites: invites.map((g) => ({
-        id: g._id,
-        name: g.name,
-        role: g.invites.find((i) => i.user === user).role,
-      })),
-      gyms: gyms.map((g) => ({
-        id: g._id,
-        name: g.name,
-        city: g.city,
-        role: g.staff.find((s) => s.user === user).role,
-      })),
+      invites: [],
+      gyms: [],
       links: links.map(({ audit, ...rest }) => rest),
       visits,
       notes,

@@ -1,7 +1,7 @@
 const { getApps, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const accounts = require("./accounts");
-const { AccountKey } = require("../models");
+const { MemberAccount } = require("../models");
 const { fail } = require("../middleware/auth");
 const { withUserId } = require("./identity");
 
@@ -31,15 +31,15 @@ async function memberForGoogle(claims, zone) {
   const email = claims.email.toLowerCase();
   const name = claims.name || email.split("@")[0];
   for (let attempt = 0; attempt < 3; attempt++) {
-    const linked = await accounts.lookup({ googleUid }, "+credentialVersion");
+    const linked = await MemberAccount.findOne({ googleUid }).select("+credentialVersion");
     if (linked) return linked;
     try {
-      const existing = await AccountKey.findOneAndUpdate(
+      const existing = await MemberAccount.findOneAndUpdate(
         { email, googleUid: null },
         { $set: { googleUid } },
         { new: true },
-      );
-      if (existing) return accounts.lookup({ _id: existing.id }, "+credentialVersion");
+      ).select("+credentialVersion");
+      if (existing) return existing;
       const user = await withUserId(name, (memberId) =>
         accounts.create({
           googleUid,
@@ -50,7 +50,7 @@ async function memberForGoogle(claims, zone) {
           city: "",
         }),
       );
-      await require("./accountMail").sendNotice(user.email, "welcome");
+      await require("./accountMail").sendNotice(user.email, "welcome", "users");
       return user;
     } catch (error) {
       if (error.code !== 11000) throw error;

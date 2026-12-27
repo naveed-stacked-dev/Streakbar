@@ -9,11 +9,10 @@ const zone = "Asia/Kolkata",
 async function run() {
   if (process.env.NODE_ENV === "production")
     throw Error("Demo seed is for development only.");
-  await mongoose.connect(
+  await require("../services/connect")(
     process.env.MONGO_URI || "mongodb://127.0.0.1:27017/streakbar",
   );
   await Promise.all(Object.values(require("../models")).map((m) => m.init()));
-  await require("../services/accountMigration").migrateAccounts();
   const accounts = {};
   for (const [role, name] of Object.entries({
     owner: "Isha Rao",
@@ -24,8 +23,9 @@ async function run() {
     secondowner: "Dev Kumar",
   })) {
     const email = role + "@streakbar.test";
+    const kind = ["member", "independent"].includes(role) ? "users" : "gym";
     accounts[role] =
-      (await require("../services/accounts").lookup({ email })) ||
+      (await require("../services/accounts").models[kind].findOne({ email })) ||
       (await createUser({
         name,
         email,
@@ -33,7 +33,7 @@ async function run() {
         city: "Hyderabad",
         zone,
         demo: true,
-      }, ["member", "independent"].includes(role) ? "member" : "gym"));
+      }, kind));
   }
   for (const [index, name] of ["Iron District", "Forma Athletics"].entries()) {
     const id = "demo-gym-" + index,

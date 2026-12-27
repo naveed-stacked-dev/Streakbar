@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import {
   useEffect,
   useState,
@@ -253,6 +254,7 @@ export function Auth({ app, onLogin }: { app: string; onLogin: () => void }) {
             </button>
           </form>
 
+          <Link className="auth-link-btn" href="/forgot-password">Forgot password?</Link>
           {error && (
             <div role="alert" className="auth-error-box">
               <AlertCircle size={16} />

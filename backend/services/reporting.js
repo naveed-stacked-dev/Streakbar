@@ -1,4 +1,4 @@
-const accounts = require("./accounts");
+const { GymAccount } = require("../models");
 const { Gym, Visit } = require("../models");
 const { fail, wrap } = require("../middleware/auth");
 const { records, event } = require("../controllers/membership");
@@ -40,7 +40,7 @@ function managers(router, prefix, guard) {
       res.json({
         roles: req.gym.roles,
         staff: req.gym.staff,
-        accounts: await accounts.list({
+        accounts: await GymAccount.find({
           _id: { $in: req.gym.staff.map((s) => s.user) },
         }, "name email"),
       }),

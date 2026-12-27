@@ -1,8 +1,14 @@
 const { randomBytes, createHash } = require("node:crypto");
 const { Router } = require("express");
 const accounts = require("./accounts");
-const { RefreshSession, AdminAccount } = require("../models");
-const { fail, token, wrap, versionFilter, limit } = require("../middleware/auth");
+const { RefreshSession } = require("../models");
+const {
+  fail,
+  token,
+  wrap,
+  versionFilter,
+  limit,
+} = require("../middleware/auth");
 
 const cookieOptions = () => ({
   httpOnly: true,
@@ -39,13 +45,13 @@ async function issue(req, res, user, scope) {
   const portal = portalFor(req);
   if (scope === "member" && portal !== "users")
     fail(403, "Member sign-in required.");
-  if (portal === "admin" && !(user instanceof AdminAccount))
-    fail(403, "Platform admin access required.");
+  if (!(user instanceof accounts.models[portal])) fail(403, "Wrong portal.");
   const secret = randomBytes(32).toString("hex");
   const expires = monthsFrom(new Date(), portal === "admin" ? 1 : 3);
   const session = await RefreshSession.create({
     user: user.id,
     scope,
+    isolated: true,
     credentialVersion: user.credentialVersion || 0,
     portal,
     origin: req.get("origin") || "",
@@ -70,6 +76,7 @@ router.post(
       .find((cookie) => cookie.startsWith(name + "="))
       ?.slice(name.length + 1);
     const query = {
+      isolated: true,
       portal,
       origin: req.get("origin") || "",
       digest: digest(secret || ""),
@@ -85,13 +92,13 @@ router.post(
       expires: { $gt: new Date() },
     });
     if (!session) fail(401, "Your session has ended. Sign in again.");
-    const user = await accounts.lookup({ _id: session.user }, "+credentialVersion", { credentialVersion: versionFilter(session.credentialVersion) });
+    const user = await accounts.models[portal]
+      .findOne({
+        _id: session.user,
+        credentialVersion: versionFilter(session.credentialVersion),
+      })
+      .select("+credentialVersion");
     if (!user) fail(401, "Account unavailable.");
-    if (portal === "admin" && !(user instanceof AdminAccount)) {
-      await session.deleteOne();
-      res.clearCookie(name, cookieOptions());
-      fail(401, "Admin access has ended.");
-    }
     res.json({ token: token(user, session.scope, session.id) });
   }),
 );
