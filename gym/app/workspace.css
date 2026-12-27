@@ -452,12 +452,6 @@ fieldset.card {
 .gp-custom-benefit input { flex: 1; min-width: 0; }
 
 /* ===================== ENROLLMENT ===================== */
-.gp-enroll-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
-  gap: 20px;
-  align-items: start;
-}
 .gp-mode-pills {
   display: flex;
   flex-wrap: wrap;
@@ -596,6 +590,12 @@ fieldset.card {
 .gp-drawer-period small { display: block; }
 
 /* ===================== RECEPTION QR ===================== */
+.gp-reception-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
 .gp-qr-stage {
   display: grid;
   place-items: center;
@@ -1016,7 +1016,7 @@ fieldset.card {
 /* ===================== RESPONSIVE ===================== */
 @media (max-width: 1060px) {
   .gp-overview-grid,
-  .gp-enroll-layout,
+  .gp-reception-layout,
   .gp-trainer-layout,
   .gp-staff-grid,
   .gp-roles-grid {

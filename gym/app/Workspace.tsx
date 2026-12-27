@@ -951,55 +951,21 @@ function Workspace({
 
           {/* ===================== ENROLLMENT ===================== */}
           {tab === "Enrollment" && (
-            <div className="gp-enroll-layout">
-              <Enrollment
-                key={gid + ":" + renewalId}
-                gym={data.gym}
-                renewalId={renewalId}
-                submit={(body, direct) =>
-                  write(
-                    "/enroll",
-                    "POST",
-                    body,
-                    direct
-                      ? "Enrollment recorded."
-                      : "Request sent for member approval.",
-                  )
-                }
-              />
-              <section className="card gp-card gp-manual-card">
-                <div className="cardtop">
-                  <div>
-                    <p className="eyebrow">
-                      <i />
-                      Override
-                    </p>
-                    <h2>Manual check-in</h2>
-                  </div>
-                  <span className="sq gp-sq-ink">
-                    <Dumbbell size={17} />
-                  </span>
-                </div>
-                <p className="gp-section-sub">
-                  Record attendance directly when a member cannot scan the
-                  reception QR.
-                </p>
-                <Form
-                  label="Record visit"
-                  submit={(f) =>
-                    write(
-                      "/manual",
-                      "POST",
-                      Object.fromEntries(f),
-                      "Attendance confirmed.",
-                    )
-                  }
-                >
-                  <Field name="gymMemberId" label="Gym member ID" />
-                  <Field name="reason" label="Correction or check-in reason" />
-                </Form>
-              </section>
-            </div>
+            <Enrollment
+              key={gid + ":" + renewalId}
+              gym={data.gym}
+              renewalId={renewalId}
+              submit={(body, direct) =>
+                write(
+                  "/enroll",
+                  "POST",
+                  body,
+                  direct
+                    ? "Enrollment recorded."
+                    : "Request sent for member approval.",
+                )
+              }
+            />
           )}
 
           {/* ===================== MEMBERS ===================== */}
@@ -1218,7 +1184,43 @@ function Workspace({
           )}
 
           {/* ===================== RECEPTION QR ===================== */}
-          {tab === "Reception QR" && <Reception id={gid} />}
+          {tab === "Reception QR" && (
+            <div className="gp-reception-layout">
+              <Reception id={gid} />
+              <section className="card gp-card gp-manual-card">
+                <div className="cardtop">
+                  <div>
+                    <p className="eyebrow">
+                      <i />
+                      Override
+                    </p>
+                    <h2>Manual check-in</h2>
+                  </div>
+                  <span className="sq gp-sq-ink">
+                    <Dumbbell size={17} />
+                  </span>
+                </div>
+                <p className="gp-section-sub">
+                  Record attendance directly when a member cannot scan the
+                  reception QR.
+                </p>
+                <Form
+                  label="Record visit"
+                  submit={(f) =>
+                    write(
+                      "/manual",
+                      "POST",
+                      Object.fromEntries(f),
+                      "Attendance confirmed.",
+                    )
+                  }
+                >
+                  <Field name="gymMemberId" label="Gym member ID" />
+                  <Field name="reason" label="Correction or check-in reason" />
+                </Form>
+              </section>
+            </div>
+          )}
 
           {/* ===================== STAFF ===================== */}
           {tab === "Staff" && role === "owner" && (
