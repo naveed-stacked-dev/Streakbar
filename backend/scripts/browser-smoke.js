@@ -149,6 +149,8 @@ async function run() {
   await button(o, "Use current location");
   await o.getByLabel(/Confirm pin/).check();
   await button(o, "Submit gym for approval");
+  await button(o, "Skip tour");
+  await button(o, "Overview");
   await o.getByRole("heading", { name: "Overview" }).waitFor();
   assert.ok(await Gym.exists({ name }));
   await login(a, "admin@streakbar.test", "StreakbarDemo1!");
@@ -289,6 +291,7 @@ async function run() {
   const t = await page(3001);
   await login(t, trainerEmail);
   await button(t, "Accept invitation");
+  await button(t, "Skip tour");
   await t.getByRole("heading", { name: "Assigned roster" }).waitFor();
   await button(o, "Members");
   await o.locator("summary").filter({ hasText: "Browser member" }).click();

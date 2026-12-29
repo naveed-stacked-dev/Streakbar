@@ -1,4 +1,27 @@
 /* Platform workspace */
+.ad-pricing {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));
+  gap:24px;
+  max-width:1040px;
+}
+.ad-plan {
+  padding:clamp(22px,3vw,40px);
+  background:white;
+  border:1px solid black;
+  border-radius:18px;
+  box-shadow:4px 5px 0 black;
+}
+.ad-plan:last-child { background:#111; color:white; box-shadow:4px 5px 0 var(--orange); }
+.ad-plan-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; min-height:32px; }
+.ad-plan-heading h2 { color:inherit; margin:0; font-size:24px; }
+.ad-plan-heading span { background:var(--orange); color:black; border-radius:20px; font-size:13px; font-weight:800; padding:7px 12px; }
+.ad-plan strong { display:block; margin:30px 0 8px; font-size:clamp(48px,5vw,72px); line-height:1; letter-spacing:-.06em; }
+.ad-plan p { margin:0; color:inherit; font-size:15px; opacity:.8; }
+.ad-plan ul { display:grid; gap:17px; margin:26px 0 0; padding:26px 0 0; list-style:none; border-top:1px solid #ded8cf; }
+.ad-plan:last-child ul { border-color:#464646; }
+.ad-plan li { display:flex; align-items:flex-start; gap:11px; font-size:16px; line-height:1.4; }
+.ad-plan li svg { color:var(--orange); flex:none; margin-top:2px; }
 .ad-stack, .ad-panel, .ad-records { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; }
 .ad-stack { gap:20px; }
 .ad-stack .card { min-width:0; border-radius:15px; border-color:#cec6b9; }

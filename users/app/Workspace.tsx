@@ -1,6 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { routes } from "./routes";
+import { tourSteps } from "./memberTour";
+import { PortalTour } from "./shared/PortalTour";
+import { tourKey } from "./shared/api";
 import { HeightField, formatHeight } from "./HeightField";
 import { useEffect, useState } from "react";
 import {
@@ -15,6 +18,7 @@ import {
   Copy,
   Dumbbell,
   Flame,
+  Info,
   Lock,
   LogOut,
   MapPin,
@@ -231,6 +235,19 @@ export default function Workspace({
     [amenity, filter] = useState(""),
     [copied, copy] = useState(false);
   const userId = m?.user._id;
+  const [tour, setTour] = useState<number | null>(null);
+  useEffect(() => {
+    if (!userId || sessionStorage.getItem(tourKey) !== userId) return;
+    if (page !== "Today") {
+      router.replace("/today");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      sessionStorage.removeItem(tourKey);
+      setTour(0);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [userId, page, router]);
 
   useEffect(() => {
     if (!userId) return;
@@ -315,9 +332,13 @@ export default function Workspace({
       page={page}
       setPage={change}
       groups={groups}
+      touringNav={tour !== null && tourSteps[tour].nav}
       logout={logout}
       action={<Notifications request={api} go={change} />}
     >
+      {tour !== null && (
+        <PortalTour guide="Member guide" tourSteps={tourSteps} index={tour} change={setTour} />
+      )}
       <Title
         over={
           page === "Today"
@@ -332,6 +353,14 @@ export default function Workspace({
               : page
         }
       >
+        {page === "Account" && (
+          <button type="button" className="primary" onClick={() => {
+            sessionStorage.setItem(tourKey, m.user._id);
+            change("Today");
+          }}>
+            <Info size={17} /> Start tour
+          </button>
+        )}
         {page === "Today" && (
           <>
             <button
@@ -383,6 +412,7 @@ export default function Workspace({
                 <button
                   type="button"
                   className="primary today-scan-btn"
+                  data-tour-id="Scan QR"
                   onClick={() => scanner("")}
                 >
                   <QrCode size={17} />

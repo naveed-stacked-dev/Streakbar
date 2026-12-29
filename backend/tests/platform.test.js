@@ -1031,6 +1031,7 @@ test("Google member login creates once, links existing accounts, and issues memb
   const login = () =>
     request(app)
       .post("/api/v1/login/google")
+      .set("X-Streakbar-Portal", "users")
       .send({ idToken: "fixture", zone: "UTC" });
   const [first, second] = await Promise.all([
     login().expect(200),
@@ -1044,6 +1045,11 @@ test("Google member login creates once, links existing accounts, and issues memb
         .expect(200)
     ).body.user;
   assert.equal((await me(first))._id, (await me(second))._id);
+  assert.deepEqual(
+    [first, second].map(r => r.body.newMemberId).filter(Boolean),
+    [(await me(first))._id],
+  );
+  assert.equal((await login().expect(200)).body.newMemberId, undefined);
   assert.match((await me(first)).userId, /^GOO-\d{6}$/);
   await request(app)
     .post("/api/v1/login")

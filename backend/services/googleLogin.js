@@ -32,14 +32,14 @@ async function memberForGoogle(claims, zone) {
   const name = claims.name || email.split("@")[0];
   for (let attempt = 0; attempt < 3; attempt++) {
     const linked = await MemberAccount.findOne({ googleUid }).select("+credentialVersion");
-    if (linked) return linked;
+    if (linked) return { user: linked, created: false };
     try {
       const existing = await MemberAccount.findOneAndUpdate(
         { email, googleUid: null },
         { $set: { googleUid } },
         { new: true },
       ).select("+credentialVersion");
-      if (existing) return existing;
+      if (existing) return { user: existing, created: false };
       const user = await withUserId(name, (memberId) =>
         accounts.create({
           googleUid,
@@ -51,7 +51,7 @@ async function memberForGoogle(claims, zone) {
         }),
       );
       await require("./accountMail").sendNotice(user.email, "welcome", "users");
-      return user;
+      return { user, created: true };
     } catch (error) {
       if (error.code !== 11000) throw error;
     }

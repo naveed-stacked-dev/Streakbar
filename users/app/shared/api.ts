@@ -1,6 +1,7 @@
 export const base =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 export const tokenKey = "streakbar-session";
+export const tourKey = "streakbar-member-tour";
 const portal = "users";
 export const sessionMarker = "streakbar-login-" + portal;
 let pending: { marker: string; promise: Promise<string | null> } | undefined;
@@ -110,6 +111,8 @@ export async function api<T>(
   const data = await response.json();
   if (!response.ok) throw Error(data.error || "Request failed. Try again.");
   if (login) {
+    if (data.newMemberId) sessionStorage.setItem(tourKey, data.newMemberId);
+    else sessionStorage.removeItem(tourKey);
     localStorage.removeItem(sessionMarker + "-signed-out");
     sessionStorage.setItem(tokenKey, data.token);
     localStorage.setItem(sessionMarker, String(Date.now()) + Math.random());

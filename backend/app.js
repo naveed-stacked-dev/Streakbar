@@ -59,7 +59,7 @@ r.post(
       fail(400, "Unknown session portal.");
     const u = await createUser(b, req.get("X-Streakbar-Portal") === "gym" ? "gym" : "member");
     await require("./services/accountMail").sendNotice(u.email, "welcome", accounts.portalFor(req));
-    await sessions.issue(req, res.status(201), u);
+    await sessions.issue(req, res.status(201), u, { created: true });
   }),
 );
 r.post(
@@ -87,8 +87,8 @@ r.post(
     if (accounts.portalFor(req) !== "users") fail(403, "Member portal required.");
     const google = require("./services/googleLogin");
     const claims = await google.verify(idToken);
-    const user = await google.memberForGoogle(claims, timezone);
-    await sessions.issue(req, res, user, "member");
+    const { user, created } = await google.memberForGoogle(claims, timezone);
+    await sessions.issue(req, res, user, { scope: "member", created });
   }),
 );
 r.get(

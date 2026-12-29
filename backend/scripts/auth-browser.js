@@ -68,16 +68,16 @@ async function exercise(browser, fixture, portal) {
   const button = (name) =>
     page.getByRole("button", { name, exact: true }).first();
   const input = (name) => page.locator('input[name="' + name + '"]');
-  async function credentials(pass) {
-    await input("email").fill(email);
+  async function credentials(pass, address = email) {
+    await input("email").fill(address);
     await input("password").fill(pass);
   }
-  async function signup(fromHomepage = false) {
+  async function signup(fromHomepage = false, address = email) {
     if (fromHomepage)
       await page.getByRole("link", { name: "Get started" }).first().click();
     else await button("Create an account").click();
     await input("name").fill("Browser Tester");
-    await credentials(password);
+    await credentials(password, address);
     await button("Create account").click();
   }
   async function login(pass) {
@@ -111,6 +111,78 @@ async function exercise(browser, fixture, portal) {
   }
   await page.goto(portal === "users" ? origin : entry);
   await signup(portal === "users");
+  {
+    const dialog = page.locator("dialog.portal-tour[open]");
+    const targets = portal === "users"
+      ? ["Scan QR", "Today", "Visit calendar", "Workouts", "Muscle Map",
+        "My Analytics", "My gym", "Discover gyms", "Diet plans", "Personal QR", "Account"]
+      : ["Account", "Club details", "Location", "Plans", "Facilities", "Submit gym"];
+    async function walk(steps = targets) {
+      await dialog.waitFor();
+      await button("Next").click();
+      await button("Back").click();
+      for (const target of steps) {
+        await page.waitForFunction((id) => {
+          const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+          const b = rect('[data-tour-id="' + id + '"]');
+          const r = rect(".tour-ring");
+          const c = rect(".tour-card");
+          return b && r && c && b.left >= 0 && b.top >= 0 &&
+            b.right <= innerWidth && b.bottom <= innerHeight &&
+            Math.abs(r.left + 4 - b.left) < 1 && Math.abs(r.top + 4 - b.top) < 1 &&
+            c.left >= 0 && c.top >= 0 && c.right <= innerWidth && c.bottom <= innerHeight &&
+            (c.right <= b.left || c.left >= b.right || c.bottom <= b.top || c.top >= b.bottom);
+        }, target);
+        await button(target === steps.at(-1) ? "Finish" : "Next").click();
+      }
+      await dialog.waitFor({ state: "detached" });
+    }
+    await walk();
+    await button("Account").click();
+    await button("Start tour").click();
+    await page.setViewportSize({ width: 375, height: 667 });
+    await walk();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    for (const skip of [() => button("Skip tour").click(), () => page.keyboard.press("Escape")]) {
+      await button("Account").click();
+      await button("Start tour").click();
+      await dialog.waitFor();
+      await skip();
+      await dialog.waitFor({ state: "detached" });
+    }
+    console.log(portal + " tour signup, replay, desktop and mobile positioning, skip and Escape passed");
+    if (portal === "gym") {
+      for (const [name, value] of Object.entries({
+        name: "Tour gym", city: "Pune", locality: "Hills", address: "Test street",
+        hours: "6am to 9pm", contact: "Test reception", plans: "Monthly", amenities: "Strength",
+      })) await input(name).fill(value);
+      await page.locator(".gp-pin-canvas.leaflet-container").click();
+      await page.getByLabel(/Confirm pin/).check();
+      await button("Submit gym for approval").click();
+      const owner = ["Active gym", "Overview", "Membership Plans", "Enrollment", "Members",
+        "Reception QR", "Workouts", "Muscle Map", "Diet Plans", "Reports", "Staff", "Account"];
+      await walk(owner);
+      await button("Account").click();
+      await button("Start tour").click();
+      await page.setViewportSize({ width: 375, height: 667 });
+      await walk(owner);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      const user = (await Account.findOne({ email })).id;
+      for (const [role, path, pages] of [
+        ["trainer", "assigned-members", ["Assigned members", "Workouts", "Muscle Map", "Diet Plans"]],
+        ["receptionist", "overview", ["Overview", "Enrollment", "Members", "Reception QR"]],
+        ["custom", "reports", ["Reports"]],
+      ]) {
+        const gym = await fixture.Gym.create({
+          name: role, zone: "UTC", city: "Pune", staff: [{ user, role }], status: "approved",
+        });
+        await page.goto(origin + "/" + path + "?gym=" + gym.id);
+        await button("Start tour").click();
+        await walk(["Active gym", ...pages, "Replay"]);
+      }
+      console.log("Gym registration, owner, trainer, reception and custom role tours passed");
+    }
+  }
   await button("Sign out").waitFor();
   const original = await Account.findOne({ email });
   assert.ok(original.memberId);
@@ -143,6 +215,8 @@ async function exercise(browser, fixture, portal) {
     .waitFor();
   await login(password);
   await button("Sign out").waitFor();
+  await page.waitForTimeout(650);
+  assert.equal(await page.locator(".portal-tour").count(), 0);
   const oldAccess = await page.evaluate(() =>
     sessionStorage.getItem("streakbar-session"),
   );
@@ -325,6 +399,29 @@ async function exercise(browser, fixture, portal) {
       .length,
     4,
   );
+  if (portal === "gym") {
+    const address = "first-trainer@browser.test";
+    await page.goto(entry);
+    await signup(false, address);
+    await button("Skip tour").click();
+    const trainer = await Account.findOne({ email: address });
+    await fixture.Gym.updateOne(
+      { _id: club.id },
+      { $push: { invites: { user: trainer.id, role: "trainer" } } },
+    );
+    await page.reload();
+    await button("Start tour").click();
+    await page.getByRole("heading", { name: "Join your team" }).waitFor();
+    await button("Skip tour").click();
+    await button("Accept invitation").click();
+    await page.getByRole("heading", { name: "Your gym workspace" }).waitFor();
+    await button("Next").click();
+    await page.locator("#tour-title").filter({ hasText: "Assigned members" }).waitFor();
+    await button("Skip tour").click();
+    await button("Sign out").click();
+    await input("email").waitFor();
+    console.log("First invitation and automatic trainer tour passed");
+  }
   await ctx.close();
   console.log(portal + " browser authentication flows passed");
 }
@@ -404,6 +501,25 @@ async function main() {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     const { users } = await (await dashboard).json();
     assert.equal(users.length, 1);
+    await page.getByRole("button", { name: "Pricing", exact: true }).click();
+    await page.waitForURL(origins.admin + "/pricing");
+    const plans = page.getByRole("region", { name: "Gym subscription plans" })
+      .getByRole("article");
+    await plans.first().waitFor();
+    assert.equal(await plans.count(), 2);
+    assert.match(await plans.first().innerText(), /1 month[\s\S]*₹1,399/i);
+    assert.match(await plans.last().innerText(), /3 months[\s\S]*₹3,000/i);
+    assert.equal(await plans.getByRole("listitem").count(), 8);
+    for (const width of [1440, 375]) {
+      await page.setViewportSize({ width, height: 820 });
+      const [monthly, quarterly] = await plans.evaluateAll((cards) =>
+        cards.map((card) => card.getBoundingClientRect().toJSON()),
+      );
+      assert.ok(monthly.left >= 0 && quarterly.right <= width);
+      assert.ok(width === 375 ? monthly.bottom < quarterly.top : monthly.right < quarterly.left);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    console.log("Admin pricing cards passed on desktop and mobile");
     await page.goto(origins.admin + "/account");
     const form = page
       .locator("form")

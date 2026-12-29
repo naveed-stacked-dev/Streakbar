@@ -79,6 +79,7 @@ export default function Pin({ saved }: { saved?: Point }) {
         <button
           type="button"
           className="secondary gp-pin-locate"
+          data-tour-id="Location"
           disabled={locating}
           onClick={async () => {
             setLocating(true);

@@ -1,0 +1,114 @@
+﻿body:has(.portal-tour[open]) {
+  overflow: hidden;
+}
+.shell:has(.portal-tour[open]) aside {
+  transition: none;
+}
+dialog.portal-tour {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+dialog.portal-tour::backdrop {
+  background: transparent;
+}
+.tour-ring {
+  position: absolute;
+  border-radius: 14px;
+  outline: 3px solid var(--orange);
+  box-shadow: 0 0 0 200vmax rgb(4 4 5 / 73%);
+}
+.tour-card {
+  position: absolute;
+  width: min(356px, calc(100% - 24px));
+  overflow: auto;
+  padding: 20px;
+  background: white;
+  color: #111;
+  border: 1px solid black;
+  border-radius: 17px;
+  box-shadow: 4px 5px 0 #000;
+}
+.tour-progress,
+.tour-controls,
+.tour-controls button,
+.tour-progress span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tour-progress {
+  justify-content: space-between;
+  text-transform: uppercase;
+  letter-spacing: 1.4px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.tour-progress span::before {
+  content: "";
+  width: 20px;
+  height: 11px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--orange) 0 5px,
+    transparent 5px 7px
+  );
+  transform: skewX(-18deg);
+}
+.tour-card h2 {
+  font-size: 23px;
+  line-height: 1.1;
+  margin: 16px 0 8px;
+  letter-spacing: -0.7px;
+}
+.tour-card p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #494440;
+  margin: 0 0 18px;
+}
+.tour-controls button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  background: transparent;
+  color: #111;
+  border: 0;
+  padding: 0 6px;
+  min-height: 42px;
+  border-radius: 9px;
+}
+.tour-controls button:first-child {
+  margin-right: auto;
+  color: #625d58;
+}
+.tour-controls .tour-next {
+  background: var(--orange);
+  padding: 0 14px;
+}
+.tour-controls button:hover {
+  background: #111;
+  color: white;
+}
+.tour-controls button:focus-visible {
+  outline: 2px solid #111;
+  outline-offset: 2px;
+}
+@media (max-width: 360px), (max-height: 500px) {
+  .tour-card {
+    padding: 12px;
+  }
+  .tour-controls {
+    gap: 2px;
+  }
+}

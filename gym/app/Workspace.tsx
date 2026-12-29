@@ -13,6 +13,7 @@ import {
   ClipboardList,
   Clock,
   Dumbbell,
+  Info,
   Mail,
   MapPin,
   QrCode,
@@ -28,11 +29,13 @@ import { OfferEditor } from "./Offers";
 import { Reports, RoleEditor } from "./shared/Reports";
 import { Workouts } from "./Workouts";
 import MuscleMap from "../../users/app/MuscleMap";
+import { PortalTour } from "../../users/app/shared/PortalTour";
+import { gymTour } from "./gymTour";
 import { Templates } from "./shared/Templates";
 import Notifications from "./shared/Notifications";
 import Limited from "./Limited";
 import Pin from "./Pin";
-import { api, field, fmt } from "./shared/api";
+import { api, field, fmt, sessionMarker, tourKey } from "./shared/api";
 import {
   Auth,
   Empty,
@@ -87,6 +90,7 @@ function GymDetails({
   return (
     <Form
       key={gym?._id}
+      tourId="Submit gym"
       label={gym ? "Save changes" : "Submit gym for approval"}
       submit={(f) =>
         save({
@@ -111,6 +115,7 @@ function GymDetails({
           ).map((k) => (
             <Field
               key={k}
+              tourId={k === "name" ? "Club details" : undefined}
               name={k}
               label={k.charAt(0).toUpperCase() + k.slice(1)}
               value={gym?.[k]}
@@ -141,11 +146,13 @@ function GymDetails({
         <div className="formgrid">
           <Field
             name="plans"
+            tourId="Plans"
             label="Plans (comma separated)"
             value={gym?.plans.join(", ")}
           />
           <Field
             name="amenities"
+            tourId="Facilities"
             label="Facilities (comma separated)"
             value={gym?.amenities.join(", ")}
           />
@@ -527,6 +534,24 @@ function Workspace({
             ? ["Reports"]
             : ["Account"];
   const tab = links.includes(page) ? page : links[0];
+  const [tour, setTour] = useState<number | null>(null);
+  const steps = gymTour(links, Boolean(grant), m.invites.length > 0);
+  const replay = links.includes("Account") ? tab === "Account" : tab === links[0];
+  useEffect(() => {
+    const marker = sessionStorage.getItem(tourKey);
+    if (!marker || page !== tab || marker !== localStorage.getItem(sessionMarker)) return;
+    const timer = window.setTimeout(() => {
+      sessionStorage.removeItem(tourKey);
+      setTour(0);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [page, tab, gid]);
+
+  async function joinFirstGym(path: string, body: unknown) {
+    await api(path, "POST", body);
+    const marker = localStorage.getItem(sessionMarker);
+    if (!grant && marker) sessionStorage.setItem(tourKey, marker);
+  }
   const href = (next: string, gym: string | null) =>
     "/" + routes[next] + (gym ? "?gym=" + encodeURIComponent(gym) : "");
 
@@ -552,12 +577,13 @@ function Workspace({
       page={tab}
       setPage={go}
       groups={[[role || "Gym onboarding", links]]}
+      touringNav={tour !== null && steps[tour]?.nav}
       logout={logout}
       action={
         <div className="gp-header-actions">
           {gid && <Notifications gym={gid} go={go} />}
           {grant && (
-            <div className="gp-club-control">
+            <div className="gp-club-control" data-tour-id="Active gym">
               <span className="gp-club-mark" aria-hidden="true">
                 {data?.gym._id === gid && data.gym.logoUrl ? (
                   <img alt="" src={data.gym.logoUrl} />
@@ -608,7 +634,16 @@ function Workspace({
         </div>
       }
     >
-      <Title over={grant?.name || "Gym onboarding"} title={tab} />
+      {tour !== null && steps[tour] && (
+        <PortalTour guide="Gym guide" tourSteps={steps} index={tour} change={setTour} />
+      )}
+      <Title over={grant?.name || "Gym onboarding"} title={tab}>
+        {replay && (
+          <button type="button" className="primary" data-tour-id="Replay" onClick={() => setTour(0)}>
+            <Info size={17} /> Start tour
+          </button>
+        )}
+      </Title>
 
       {error && (
         <p role="alert" className="gp-alert-error gp-top-alert">
@@ -634,9 +669,12 @@ function Workspace({
                 type="button"
                 className={accept ? "primary" : "secondary"}
                 key={String(accept)}
+                data-tour-id={accept ? "Invitation" : undefined}
                 onClick={() =>
                   act(
-                    () => api("/gyms/invitations/" + i.id, "POST", { accept }),
+                    () => accept
+                      ? joinFirstGym("/gyms/invitations/" + i.id, { accept })
+                      : api("/gyms/invitations/" + i.id, "POST", { accept }),
                     accept ? "Invitation accepted." : "Invitation declined.",
                   )
                 }
@@ -675,7 +713,7 @@ function Workspace({
           </div>
           <GymDetails
             save={(b) =>
-              act(() => api("/gyms", "POST", b), "Gym submitted for approval.")
+              act(() => joinFirstGym("/gyms", b), "Gym submitted for approval.")
             }
           />
         </section>

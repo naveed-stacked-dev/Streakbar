@@ -2,6 +2,7 @@ export const routes: Record<string, string> = {
   "Overview": "overview",
   "Gyms": "gyms",
   "Users": "users",
+  "Pricing": "pricing",
   "Account": "account",
 };
 
@@ -10,6 +11,6 @@ export function pageFor(section: string) {
 }
 
 export const adminGroups: [string, string[]][] = [
-  ["Platform", ["Overview", "Gyms", "Users"]],
+  ["Platform", ["Overview", "Gyms", "Users", "Pricing"]],
   ["Personal", ["Account"]],
 ];

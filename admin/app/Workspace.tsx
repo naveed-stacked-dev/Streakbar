@@ -9,6 +9,7 @@ import {
   Building2,
   Users,
   CalendarDays,
+  Check,
   UserCheck,
   Footprints,
   Plus,
@@ -33,6 +34,43 @@ import {
 } from "./shared/UI";
 import type { Person, Gym } from "./shared/types";
 type Data = { users: Person[]; gyms: Gym[]; active: number; visits: number };
+
+const benefits = [
+  "Manage memberships and track renewals",
+  "Record attendance with QR check-ins",
+  "Assign workout routines and diet plans",
+  "Manage staff access and view gym reports",
+];
+
+function GymPricing() {
+  return (
+    <section className="ad-pricing" aria-label="Gym subscription plans">
+      {[1, 3].map((months) => {
+        const price = months === 1 ? 1399 : 3000;
+        const savings = months * 1399 - price;
+        return (
+          <article className="ad-plan" key={months}>
+            <div className="ad-plan-heading">
+              <h2>{months === 1 ? "1 month" : "3 months"}</h2>
+              {savings > 0 && <span>Save ₹{savings.toLocaleString("en-IN")}</span>}
+            </div>
+            <strong>₹{price.toLocaleString("en-IN")}</strong>
+            <p>{months === 1 ? "For one month" : "Equivalent to ₹1,000 per month"}</p>
+            <ul>
+              {benefits.map((benefit) => (
+                <li key={benefit}>
+                  <Check size={18} strokeWidth={3} aria-hidden="true" />
+                  {benefit}
+                </li>
+              ))}
+            </ul>
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
 export default function Admin({ page }: { page: string }) {
   const router = useRouter();
   const a = useAccount("admin"),
@@ -46,7 +84,8 @@ export default function Admin({ page }: { page: string }) {
       load(await api<Data>("/admin"));
     }, []);
   useEffect(() => {
-    if (allowed && page !== "Account") reload().catch((e) => err(e.message));
+    if (allowed && page !== "Account" && page !== "Pricing")
+      reload().catch((e) => err(e.message));
   }, [allowed, page, reload]);
   if (!a.ready) return <Loading />;
   if (!a.me)
@@ -108,8 +147,8 @@ export default function Admin({ page }: { page: string }) {
         a.logout();
       }}
     >
-      <Title title={page} over="Platform administration">
-        {allowed && page === "Gyms" ? (
+      <Title title={page === "Pricing" ? "Gym pricing" : page} over="Platform administration">
+        {page === "Pricing" ? null : allowed && page === "Gyms" ? (
           <button
             className="primary ad-primary"
             onClick={() => create(crypto.randomUUID())}
@@ -134,6 +173,8 @@ export default function Admin({ page }: { page: string }) {
           Platform admin access required. Sign in with your administrator
           account.
         </Empty>
+      ) : page === "Pricing" ? (
+        <GymPricing />
       ) : page === "Account" ? (
         <div className="ad-stack">
           <section className="ad-profile">

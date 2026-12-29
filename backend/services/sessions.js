@@ -37,7 +37,7 @@ function digest(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-async function issue(req, res, user, scope) {
+async function issue(req, res, user, { scope, created } = {}) {
   res.set("Cache-Control", "no-store");
   // Older clients use bearer-only login.
   if (!req.get("X-Streakbar-Portal"))
@@ -59,7 +59,10 @@ async function issue(req, res, user, scope) {
     expires,
   });
   res.cookie("sb_refresh_" + portal, secret, { ...cookieOptions(), expires });
-  return res.json({ token: token(user, scope, session.id) });
+  return res.json({
+    token: token(user, scope, session.id),
+    newMemberId: created && portal === "users" ? user.id : undefined,
+  });
 }
 
 const router = Router();

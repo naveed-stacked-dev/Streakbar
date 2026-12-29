@@ -58,12 +58,14 @@ export function Qr({ code }: { code: string }) {
   );
 }
 export function Field({
+  tourId,
   name,
   label,
   type = "text",
   value,
   required = true,
 }: {
+  tourId?: string;
   name: string;
   label: string;
   type?: string;
@@ -71,17 +73,19 @@ export function Field({
   required?: boolean;
 }) {
   return (
-    <label>
+    <label data-tour-id={tourId}>
       {label}
       <input name={name} type={type} defaultValue={value} required={required} />
     </label>
   );
 }
 export function Form({
+  tourId,
   children,
   submit,
   label,
 }: {
+  tourId?: string;
   children: ReactNode;
   submit: (data: FormData) => Promise<unknown>;
   label: string;
@@ -99,7 +103,7 @@ export function Form({
   return (
     <form onSubmit={send} className="form">
       {children}
-      <button className="primary" disabled={busy}>
+      <button className="primary" disabled={busy} data-tour-id={tourId}>
         {busy ? "Saving…" : label}
       </button>
     </form>

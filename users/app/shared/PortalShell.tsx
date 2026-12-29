@@ -13,6 +13,7 @@ import {
   Activity,
   LayoutDashboard,
   CalendarDays,
+  BicepsFlexed,
   Dumbbell,
   Compass,
   Building2,
@@ -88,12 +89,13 @@ const icons: Record<string, typeof Activity> = {
   Today: LayoutDashboard,
   "Visit calendar": CalendarDays,
   Workouts: Dumbbell,
-  "Muscle Map": Dumbbell,
+  "Muscle Map": BicepsFlexed,
   "My Analytics": BarChart3,
   "Diet plans": Salad,
   "My gym": Building2,
   "Diet Plans": Salad,
   "Membership Plans": CreditCard,
+  Pricing: CreditCard,
   Reports: BarChart3,
   "Discover gyms": Compass,
   Account: UserRound,
@@ -237,6 +239,7 @@ export function Shell({
   page,
   setPage,
   groups,
+  touringNav = false,
   children,
   logout,
   action,
@@ -246,6 +249,7 @@ export function Shell({
   page: string;
   setPage: (s: string) => void;
   groups: [string, string[]][];
+  touringNav?: boolean;
   children: ReactNode;
   logout: () => void;
   action?: ReactNode;
@@ -269,7 +273,7 @@ export function Shell({
     window.scrollTo(0, 0);
   }
   return (
-    <div className={"shell" + (collapsed ? " gp-collapsed" : "")}>
+    <div className={"shell" + (collapsed && !touringNav ? " gp-collapsed" : "")}>
       {open && (
         <button
           aria-label="Close navigation"
@@ -277,7 +281,7 @@ export function Shell({
           onClick={() => toggle(false)}
         />
       )}
-      <aside id="portal-navigation" className={open ? "open" : ""}>
+      <aside id="portal-navigation" className={open || touringNav ? "open" : ""}>
         <Logo />
         <div className="navwrap">
           {groups.map(([name, links]) => (
@@ -288,6 +292,7 @@ export function Shell({
                 return (
                   <button
                     className={"navitem " + (page === s ? "chosen" : "")}
+                    data-tour-id={s}
                     onClick={() => go(s)}
                     key={s}
                   >
@@ -329,7 +334,7 @@ export function Shell({
             <button
               className="gp-nav-control gp-mobile-nav"
               aria-label="Open navigation"
-              aria-expanded={open}
+              aria-expanded={open || touringNav}
               aria-controls="portal-navigation"
               onClick={() => toggle(true)}
             >

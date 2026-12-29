@@ -1,6 +1,7 @@
 export const base =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 export const tokenKey = "streakbar-session";
+export const tourKey = "streakbar-gym-tour";
 const portal = "gym";
 export const sessionMarker = "streakbar-login-" + portal;
 let pending: { marker: string; promise: Promise<string | null> } | undefined;
@@ -112,7 +113,10 @@ export async function api<T>(
   if (login) {
     localStorage.removeItem(sessionMarker + "-signed-out");
     sessionStorage.setItem(tokenKey, data.token);
-    localStorage.setItem(sessionMarker, String(Date.now()) + Math.random());
+    const marker = String(Date.now()) + Math.random();
+    localStorage.setItem(sessionMarker, marker);
+    if (path === "/signup") sessionStorage.setItem(tourKey, marker);
+    else sessionStorage.removeItem(tourKey);
   }
   return data;
 }
