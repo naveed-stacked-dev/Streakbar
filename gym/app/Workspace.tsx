@@ -27,6 +27,7 @@ import Enrollment from "./Enrollment";
 import { OfferEditor } from "./Offers";
 import { Reports, RoleEditor } from "./shared/Reports";
 import { Workouts } from "./Workouts";
+import MuscleMap from "../../users/app/MuscleMap";
 import { Templates } from "./shared/Templates";
 import Notifications from "./shared/Notifications";
 import Limited from "./Limited";
@@ -512,6 +513,7 @@ function Workspace({
           "Members",
           "Reception QR",
           "Workouts",
+          "Muscle Map",
           "Diet Plans",
           "Reports",
           "Staff",
@@ -520,7 +522,7 @@ function Workspace({
       : role === "receptionist"
         ? ["Overview", "Enrollment", "Members", "Reception QR"]
         : role === "trainer"
-          ? ["Assigned members", "Workouts", "Diet Plans"]
+          ? ["Assigned members", "Workouts", "Muscle Map", "Diet Plans"]
           : grant
             ? ["Reports"]
             : ["Account"];
@@ -648,6 +650,8 @@ function Workspace({
 
       {tab === "Workouts" && gid ? (
         <Workouts key={gid} gym={gid} />
+      ) : tab === "Muscle Map" && gid ? (
+        <MuscleMap key={gid} />
       ) : tab === "Diet Plans" && gid ? (
         <Templates key={gid} gym={gid} />
       ) : !["owner", "receptionist", "trainer"].includes(role || "") &&

@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useState } from "react";
+import { Check, Crosshair, X } from "lucide-react";
 import "./muscle-map.css";
 
 export const muscles = {
@@ -87,6 +88,7 @@ export default function MuscleMap({ initialFemale = false }) {
   const [hovered, hover] = useState<Muscle | null>(null);
   const regions = back ? rear : front;
   const active = hovered || selected;
+  const groups = Object.keys(regions) as Muscle[];
   function changeView(next: boolean) {
     setBack(next);
     hover(null);
@@ -95,40 +97,49 @@ export default function MuscleMap({ initialFemale = false }) {
   return (
     <section className="muscle-map">
       <div className="map-stage">
-        <div className="map-toggle" role="group" aria-label="Body type">
-          <button aria-pressed={!female} onClick={() => setFemale(false)}>
-            Male
-          </button>
-          <button aria-pressed={female} onClick={() => setFemale(true)}>
-            Female
-          </button>
+        <div className="map-canvas">
+          <div className="map-controls">
+            <div className="map-toggle" role="group" aria-label="Body type">
+              <button aria-pressed={!female} onClick={() => setFemale(false)}>
+                Male
+              </button>
+              <button aria-pressed={female} onClick={() => setFemale(true)}>
+                Female
+              </button>
+            </div>
+            <div className="map-toggle" role="group" aria-label="Body view">
+              <button aria-pressed={!back} onClick={() => changeView(false)}>
+                Front
+              </button>
+              <button aria-pressed={back} onClick={() => changeView(true)}>
+                Back
+              </button>
+            </div>
+          </div>
+          <div className="map-dial" aria-hidden="true" />
+          <BodyFigure
+            female={female}
+            back={back}
+            selected={hovered && hovered !== selected ? null : selected}
+            hovered={hovered}
+            hover={hover}
+            select={select}
+          />
         </div>
-        <BodyFigure
-          female={female}
-          back={back}
-          selected={selected}
-          hovered={hovered}
-          hover={hover}
-          select={select}
-        />
-        <div className="map-toggle" role="group" aria-label="Body view">
-          <button aria-pressed={!back} onClick={() => changeView(false)}>
-            Front
-          </button>
-          <button aria-pressed={back} onClick={() => changeView(true)}>
-            Back
-          </button>
+        <div className="map-readout">
+          <Crosshair aria-hidden="true" size={26} />
+          <div>
+            <p>{hovered && hovered !== selected ? "Preview" : selected ? "Selected muscle" : "Tap the body"}</p>
+            <strong aria-live="polite">{active ? muscles[active] : "Select a muscle"}</strong>
+          </div>
+          {selected && <button aria-label="Clear selection" onClick={() => select(null)}><X size={20} /></button>}
         </div>
       </div>
       <div className="map-index">
-        <p className="eyebrow">
-          {hovered && hovered !== selected ? "Preview" : "Selected muscle"}
-        </p>
-        <h2 aria-live="polite">
-          {active ? muscles[active] : "Select a muscle"}
-        </h2>
+        <p className="eyebrow"><i />{back ? "Back" : "Front"} view</p>
+        <h2>Muscle groups</h2>
         <div className="map-options">
-          {(Object.keys(regions) as Muscle[]).map((id) => (
+          {groups.map((id, index) => (
             <button
               key={id}
               aria-pressed={selected === id}
@@ -141,6 +152,7 @@ export default function MuscleMap({ initialFemale = false }) {
               onMouseEnter={() => hover(id)}
               onMouseLeave={() => hover(null)}
             >
+              <span>{selected === id ? <Check size={16} /> : String(index + 1).padStart(2,"0")}</span>
               {muscles[id]}
             </button>
           ))}

@@ -1,0 +1,4 @@
+#include "Generated.xcconfig"
+
+GOOGLE_REVERSED_CLIENT_ID = com.streakbar.member.google
+#include? "Google.xcconfig"

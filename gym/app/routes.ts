@@ -5,6 +5,7 @@ export const routes: Record<string, string> = {
   "Members": "members",
   "Reception QR": "reception-qr",
   "Workouts": "workouts",
+  "Muscle Map": "muscle-map",
   "Diet Plans": "diet-plans",
   "Reports": "reports",
   "Staff": "staff",
